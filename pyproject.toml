@@ -23,6 +23,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# The tests import their helpers as `tests.<module>`.
+pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.ruff]
