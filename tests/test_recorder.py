@@ -7,6 +7,7 @@ from itertools import pairwise
 import pytest
 
 from ikvot.config import load_config
+from ikvot.coverage import missed, reachable
 from ikvot.recorder import Recorder
 from ikvot.store import Store
 from tests.maps import deflate, make_map
@@ -44,9 +45,9 @@ class Home:
         self.now = 0.0
         self.start()
 
-    def start(self) -> None:
+    def start(self, cleaning_width: int = 20) -> None:
         self.store = Store(self.file)
-        self.recorder = Recorder(self.store, BASE, WINDOW * 1000)
+        self.recorder = Recorder(self.store, BASE, WINDOW * 1000, cleaning_width)
 
     def crash(self) -> None:
         """Drop the recorder as a kill would: nothing is closed or finished."""
@@ -483,6 +484,55 @@ def test_a_new_task_given_on_the_dock_does_not_resume_the_unfinished_one(home, c
 
     assert home.runs() == [(10, 60, "stopped", None), (105, None, None, None)]
     assert home.rows("SELECT rooms_requested FROM runs") == [(None,), (rooms,)]
+
+
+def test_the_coverage_of_a_finished_run_is_there_when_it_ends(home):
+    home.play(clean_rooms(8, "9"), *whole_clean(), until=170)
+    strip = [*status(1_000, "cleaning"), push(1_002, skip=(2060, 1940, 2300, 1980)), *docked(1_010)]
+    home.play(clean_rooms(995, "9"), *strip, until=1_080)
+
+    rooms = home.store.room_runs(since=0)
+    assert [run.run_id for run in rooms["9"]] == [2, 1]
+    assert list(rooms) == ["9"]
+    skipped = missed(rooms["9"][0], reachable(rooms["9"]))
+
+    assert skipped == {(x, y) for x in range(206, 230) for y in range(194, 198)}
+
+
+def test_runs_that_did_not_finish_get_no_coverage(home):
+    home.play(*status(10, "cleaning"), push(12), *status(20, "paused"), *docked(30), until=100)
+
+    assert home.runs() == [(10, 30, "stopped", None)]
+    assert home.store.room_runs(since=0) == {}
+
+
+def test_another_cleaning_width_works_out_the_old_runs_again(home):
+    home.play(*whole_clean(), until=170)
+    before = home.store.room_runs(since=0)["9"][0]
+    home.crash()
+    home.start(cleaning_width=14)
+
+    (after,) = home.store.room_runs(since=0)["9"]
+    assert home.rows("SELECT coverage_width FROM runs") == [(14,)]
+    assert after.spots.reached < before.spots.reached
+
+
+@pytest.mark.parametrize("broken", [{"pixelSize": 0}, {"pixelSize": None}, {"pixels": [1, 2]}])
+def test_a_map_whose_rooms_cannot_be_read_costs_the_coverage_and_not_the_run(home, caplog, broken):
+    raw = make_map("cleaning")
+
+    if "pixels" in broken:
+        raw["layers"][-1]["compressedPixels"] = broken["pixels"]
+    else:
+        raw |= broken
+
+    home.play(*status(10, "cleaning"), (12, MAP, deflate(raw)), *docked(30), until=100)
+    home.crash()
+    home.start()
+
+    assert home.runs() == [(10, 30, "finished", None)]
+    assert home.store.room_runs(since=0) == {}
+    assert [record.getMessage() for record in caplog.records] == ["run 1: no coverage, its map can't be read"]
 
 
 @pytest.mark.parametrize(("battery", "back"), [(b"80", 200), (b"25", 5 * 3_600)])
