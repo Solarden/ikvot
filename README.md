@@ -22,7 +22,8 @@ uv run python -m ikvot record --config ikvot.toml
 ```
 
 - **The database holds your floor plan** and where the robot went, in the file named by `store.path`. Ikvot
-  creates it readable for your user only, and leaves the rights of a file that is already there. Keep it, and its backups, somewhere private.
+  creates it readable for your user only, and leaves the rights of a file that is already there. Keep it, and its
+  backups, somewhere private.
 - **The broker user** needs read access to `<topic_prefix>/#`, and for the sensors write access to `ikvot/#` and
   `homeassistant/device/+/config`. Nothing else.
 - **The password** goes into a file of its own (`mqtt.password_file`) or into `IKVOT_MQTT_PASSWORD`, never into
