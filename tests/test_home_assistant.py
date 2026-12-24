@@ -45,6 +45,7 @@ def map_with(rooms: dict[str, str | None]) -> dict:
     """The docked map with only these of its rooms, renamed."""
     raw = make_map("docked")
     kept = [layer for layer in raw["layers"] if layer["metaData"].get("segmentId", next(iter(rooms))) in rooms]
+
     for layer in kept:
         if "segmentId" in layer["metaData"]:
             layer["metaData"]["name"] = rooms[layer["metaData"]["segmentId"]]
@@ -142,6 +143,7 @@ def test_nothing_is_sent_twice_until_the_broker_is_back(home):
     assert home.tick() == []
 
     home.sensors.connected()
+
     assert home.tick() == [SETUP, STATE, AVAILABILITY]
 
 
@@ -165,6 +167,7 @@ def test_runs_leave_the_30_days_and_the_history_without_a_message(home):
 
     home.now = 91 * DAY
     home.tick()
+
     assert home.last(STATE)["rooms"]["7"] == {
         "last_cleaned": iso(100),
         "coverage": None,
@@ -189,10 +192,11 @@ def test_a_renamed_room_keeps_its_sensors_under_the_new_name(home):
 def test_a_removed_room_loses_its_sensors(home, restart):
     home.play(*docked(0))
     home.tick()
+
     if restart:
         home.crash()
         home.start()
-        # Which rooms are left is not known before the first map.
+
         assert home.tick() == []
 
     home.play(*status(59, "docked"), (60, MAP, deflate(map_with({"7": "Kitchen", "9": "Living room"}))))
@@ -239,6 +243,7 @@ def test_a_room_drawn_anew_starts_afresh_but_was_still_cleaned(home):
     home.tick()
 
     rooms = home.last(STATE)["rooms"]
+
     assert (rooms["9"]["runs_30d"], rooms["7"]["runs_30d"]) == (1, 2)
 
 

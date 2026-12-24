@@ -86,6 +86,7 @@ class Sensors:
 
     def _publish(self, publish: Publish, topic: str, value: object) -> None:
         payload = value if isinstance(value, str) else json.dumps(value)
+
         if self._published.get(topic) != payload:
             publish(topic, payload)
             self._published[topic] = payload
@@ -95,6 +96,7 @@ class Sensors:
             f"last_run_{key}": self._sensor(f"last_run_{key}", f"Last run {key}", f"value_json.last_run.{key}", options)
             for key, options in LAST_RUN_SENSORS.items()
         }
+
         for segment_id, name in names.items():
             for key, options in ROOM_SENSORS.items():
                 component_id = f"room_{segment_id}_{key}"
@@ -131,6 +133,7 @@ class Sensors:
         rooms = {}
         # Covered and missed floor of the last run, in cm².
         totals = [0, 0]
+
         for segment_id in names:
             runs = same_floor([run for run in room_runs.get(segment_id, []) if run.vendor_map_id == vendor_map_id])
             covered, missed = areas(runs[0], reachable(runs)) if runs else (0, 0)
