@@ -34,6 +34,7 @@ MIGRATIONS = [
         battery_start INTEGER,
         battery_end INTEGER,
         map_id INTEGER REFERENCES maps(id),
+        detector TEXT,                       -- JSON of RunDetector.state while the run is open
         CHECK ((ended_at IS NULL) = (result IS NULL))
     );
     CREATE UNIQUE INDEX runs_one_open ON runs ((ended_at IS NULL)) WHERE ended_at IS NULL;
@@ -73,6 +74,7 @@ class OpenRun:
     # The last strand stored so far, to go on from after a restart.
     strand: int
     points: tuple[int, ...] = field(repr=False)
+    detector: dict | None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -113,24 +115,31 @@ class Store:
     def open_run(self) -> OpenRun | None:
         run = self._db.execute(
             """
-            SELECT id, coalesce((SELECT max(arrived_at) FROM path_pieces WHERE run_id = runs.id), started_at)
+            SELECT id, coalesce((SELECT max(arrived_at) FROM path_pieces WHERE run_id = runs.id), started_at), detector
             FROM runs WHERE ended_at IS NULL
             """
         ).fetchone()
         if run is None:
             return None
 
+        run_id, last_seen, detector = run
         pieces = self._db.execute(
             """
             SELECT strand, points FROM path_pieces
             WHERE run_id = :run AND strand = (SELECT max(strand) FROM path_pieces WHERE run_id = :run)
             ORDER BY seq
             """,
-            {"run": run[0]},
+            {"run": run_id},
         ).fetchall()
         points = tuple(value for _, piece in pieces for value in json.loads(piece))
 
-        return OpenRun(*run, strand=pieces[0][0] if pieces else 0, points=points)
+        return OpenRun(
+            run_id,
+            last_seen,
+            strand=pieces[0][0] if pieces else 0,
+            points=points,
+            detector=json.loads(detector) if detector else None,
+        )
 
     def start_run(self, started: Started) -> int:
         with self._db:
@@ -145,11 +154,15 @@ class Store:
                 (json.dumps(segment_ids), source, run_id),
             )
 
+    def save_detector(self, run_id: int, state: dict) -> None:
+        with self._db:
+            self._db.execute("UPDATE runs SET detector = ? WHERE id = ?", (json.dumps(state), run_id))
+
     def end_run(self, run_id: int, ended: Ended, area_cm2: int | None = None) -> None:
         with self._db:
             updated = self._db.execute(
                 """
-                UPDATE runs SET ended_at = ?, result = ?, message = ?, battery_end = ?, area_cm2 = ?
+                UPDATE runs SET ended_at = ?, result = ?, message = ?, battery_end = ?, area_cm2 = ?, detector = NULL
                 WHERE id = ? AND ended_at IS NULL
                 """,
                 (ended.at, ended.result, ended.message, ended.battery, area_cm2, run_id),

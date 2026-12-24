@@ -26,6 +26,8 @@ def play(
             events += detector.status(Status(argument), now)
         elif argument is None and method != "tick":
             getattr(detector, method)()
+        elif isinstance(argument, dict):
+            getattr(detector, method)(**argument)
         elif method != "tick":
             getattr(detector, method)(argument)
 
@@ -293,3 +295,73 @@ def test_with_no_resume_window_a_run_still_survives_a_pause_and_an_error_and_set
     assert play(*pause, (6.9, "tick", None), silent=(3, 5), window=0) == [(0,)]
     assert play(*pause, (7, "tick", None), silent=(3, 5), window=0) == [(0,), (6, "finished", None)]
     assert play(*error, silent=(3, 20), window=0) == [(0,)]
+
+
+def test_a_robot_paused_after_its_error_still_has_only_the_half_hour():
+    paused = [*STUCK, *statuses((3, "paused"))]
+
+    assert play(*paused, *statuses((31.9, "cleaning"))) == [(0,)]
+    assert play(*paused, (32, "tick", None)) == [(0,), (2, "error", "Main brush jammed")]
+
+
+def test_a_robot_on_its_way_home_after_an_error_is_waited_for():
+    assert play(*STUCK, *statuses((3, "returning")), (40, "tick", None)) == [(0,)]
+
+
+def test_the_message_of_an_error_that_cleared_does_not_replace_the_errors_own():
+    steps = [*STUCK, *statuses((3, "paused")), (3.01, "error_description", "No error")]
+
+    assert play(*steps, (32, "tick", None)) == [(0,), (2, "error", "Main brush jammed")]
+
+
+def test_a_new_task_after_an_error_is_a_new_run():
+    steps = [*STUCK, (10, "clean_asked", {"new_task": True}), *statuses((10.1, "cleaning"))]
+
+    assert play(*steps) == [(0,), (2, "error", "Main brush jammed"), (10.1,)]
+
+
+def test_a_new_task_does_not_resume_the_unfinished_one():
+    steps = [*LOW, (7, "flag", "resumable"), (60, "clean_asked", {"new_task": True}), *statuses((60.1, "cleaning"))]
+
+    assert play(*steps) == [(1,), (6, "stopped", None), (60.1,)]
+
+
+@pytest.mark.parametrize("status", ["cleaning", "returning", "paused", "error", "docked", "idle"])
+def test_a_run_left_behind_by_a_silence_longer_than_the_window_is_over(status):
+    steps = [(0, "status", "cleaning"), (10, "tick", None), (300, "status", status), (301, "tick", None)]
+
+    events = play(*steps, silent=(10.1, 300))
+    assert events[:2] == [(0,), (10, "error", "Ikvot did not see the run end")]
+    assert events[2:] == ([(300,)] if status == "cleaning" else [])
+
+
+def test_a_station_error_does_not_replace_the_error_that_brought_the_robot_home():
+    steps = [*STUCK, *statuses((4, "docked"), (4.5, "error")), (4.6, "error_description", "Dust bin missing")]
+
+    assert play(*steps, (5, "tick", None)) == [(0,), (4, "error", "Main brush jammed")]
+
+
+def test_a_map_lost_on_the_dock_does_not_spoil_the_run():
+    assert play(*GOOD_CLEAN, (6.5, "map_lost", None), (7, "tick", None)) == [(1,), (6, "finished", None)]
+
+
+def test_a_clock_set_back_does_not_keep_the_run_open():
+    steps = [(100, "status", "cleaning"), (110, "status", "docked"), (50, "tick", None), (50.9, "tick", None)]
+
+    assert play(*steps) == [(100,)]
+    assert play(*steps, (51, "tick", None)) == [(100,), (110, "finished", None)]
+
+
+def test_the_status_is_in_doubt_after_a_silence_until_it_comes_again_or_a_minute_passes():
+    detector = RunDetector(WINDOW)
+    assert not detector.knows_status(0)
+
+    detector.status(Status.CLEANING, 0)
+    assert detector.knows_status(5 * MINUTE)
+    assert not detector.knows_status(5 * MINUTE + 1)
+    assert not detector.knows_status(6 * MINUTE)
+    assert detector.knows_status(6 * MINUTE + 1)
+
+    detector.status(Status.CLEANING, 6 * MINUTE + 2)
+    assert detector.knows_status(6 * MINUTE + 2)
+    assert not detector.knows_status(12 * MINUTE)

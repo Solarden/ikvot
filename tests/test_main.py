@@ -44,6 +44,11 @@ def test_a_recorder_is_started_from_the_config_and_the_store_closed_after_it(run
     assert closed == [True]
 
 
+def test_a_ca_file_that_is_not_there_ends_with_one_line(run, capsys):
+    assert run(GOOD.replace("[store]", 'tls = true\nca_file = "authority"\n[store]')) == 2
+    assert capsys.readouterr().err == "ikvot: mqtt.ca_file: No such file or directory\n"
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [

@@ -18,6 +18,7 @@ from tests.sequences import (
     CLEAN_ZONES,
     ENTITY,
     ERROR,
+    FLAG,
     MAP,
     OPERATION,
     POINTS,
@@ -311,6 +312,8 @@ def test_rooms_asked_for_long_before_or_given_up_for_zones_are_not_the_runs(home
         (BATTERY, b"living room", "unreadable"),
         (BATTERY, b"inf", "unreadable"),
         (AREA, b"", "unreadable"),
+        (AREA, b"1e300", "unreadable"),
+        (BATTERY, b"9223372036854775808", "unreadable"),
         (clean_rooms(0)[1], b"living room", "unreadable"),
         (clean_rooms(0)[1], b"[]", "unreadable"),
     ],
@@ -372,6 +375,116 @@ def test_no_log_line_of_a_whole_run_holds_the_password_or_the_path(tmp_path, cap
     assert str(WHOLE[0]) not in caplog.text
 
 
+@pytest.mark.parametrize("variant", ["docked", "placeholder"])
+def test_a_map_that_comes_before_the_status_does_not_hide_a_silence(home, variant):
+    home.play(*status(10, "cleaning"), *pushes(12, 40, 1, 100), push(3_600, variant), *docked(3_605), until=3_670)
+
+    assert home.runs() == [(10, 38, "error", "Ikvot did not see the run end")]
+
+
+def test_a_later_run_found_after_a_long_silence_is_not_mixed_with_the_first(home):
+    later = [(at + 90_000, topic, payload) for at, topic, payload in pushes(2, 40, 1, POINTS)]
+    home.play(
+        *status(10, "cleaning"),
+        *pushes(12, 40, 1, 100),
+        push(90_000, seed=5, upto=50),
+        *status(90_000.5, "cleaning"),
+        *later,
+        *docked(90_040),
+        until=90_110,
+    )
+
+    assert home.runs() == [
+        (10, 38, "error", "Ikvot did not see the run end"),
+        (90_000.5, 90_040, "finished", None),
+    ]
+    assert home.strands(1) == [WHOLE[:200]]
+
+
+def test_maps_that_stop_for_a_while_without_a_new_status_go_on_in_the_same_run(home):
+    half = POINTS // 2
+    home.play(
+        *status(10, "cleaning"),
+        *pushes(12, 40, 1, half),
+        *pushes(400, 500, half, POINTS),
+        *status(500, "returning"),
+        *docked(505),
+        until=570,
+    )
+
+    assert home.runs() == [(10, 505, "finished", None)]
+    assert home.strands() == [WHOLE]
+
+
+@pytest.mark.parametrize("restart", [650, 1_800])
+def test_an_ikvot_restart_during_a_recharge_keeps_the_run_in_one_piece(home, restart):
+    half = POINTS // 2
+    home.play(
+        *status(10, "cleaning"),
+        *pushes(12, 40, 1, half),
+        (41, BATTERY, b"20"),
+        *status(50, "returning"),
+        *docked(60),
+        until=restart - 5,
+    )
+    home.crash()
+    home.now = restart
+    home.start()
+
+    # Charged above the level at which a docked robot is taken for a finished one.
+    home.play(
+        *docked(restart),
+        (restart + 0.1, BATTERY, b"45"),
+        *[push(at, "docked") for at in range(restart + 60, 7_200, 60)],
+        *status(7_200, "cleaning"),
+        *pushes(7_202, 7_230, half, POINTS),
+        *docked(7_230),
+        until=7_300,
+    )
+
+    assert home.runs() == [(10, 7_230, "finished", None)]
+    assert home.strands() == [WHOLE]
+
+
+def test_an_ikvot_restart_keeps_the_error_and_the_lost_map(home):
+    home.play(*status(10, "cleaning"), *status(20, "error"), (20.02, ERROR, b"Main brush jammed"), until=30)
+    home.crash()
+    home.start()
+    home.play(*status(31, "error"), until=1_900)
+
+    home.play(*docked(2_000), *status(2_010, "cleaning"), *pushes(2_012, 2_020, 1, 50), until=2_020)
+    home.play(push(2_020, "lost_without_segments"), until=2_021)
+    home.crash()
+    home.start()
+    home.play(*status(2_022, "cleaning"), *docked(2_030), until=2_100)
+
+    assert home.runs() == [(10, 20, "error", "Main brush jammed"), (2_010, 2_030, "error", "map lost")]
+
+
+def test_an_ikvot_restart_keeps_an_unfinished_task(home):
+    home.play((0, BATTERY, b"90"), *status(10, "cleaning"), *status(60, "docked", "resumable"), until=600)
+    home.crash()
+    home.start()
+    # The flag may come a moment later than the status.
+    home.play((601, STATUS, b"docked"), (603, FLAG, b"resumable"), *status(700, "cleaning"), until=800)
+
+    assert home.runs() == [(10, None, None, None)]
+
+
+@pytest.mark.parametrize(("command", "rooms"), [(clean_rooms(100, "7"), '["7"]'), ((100, CLEAN_ZONES, b"{}"), None)])
+def test_a_new_task_given_on_the_dock_does_not_resume_the_unfinished_one(home, command, rooms):
+    home.play(
+        *status(10, "cleaning"),
+        *docked(60),
+        (60.1, FLAG, b"resumable"),
+        command,
+        *status(105, "cleaning", "segment"),
+    )
+
+    assert home.runs() == [(10, 60, "stopped", None), (105, None, None, None)]
+    assert home.rows("SELECT rooms_requested FROM runs") == [(None,), (rooms,)]
+
+
 def test_the_coverage_of_a_finished_run_is_there_when_it_ends(home):
     home.play(clean_rooms(8, "9"), *whole_clean(), until=170)
     strip = [*status(1_000, "cleaning"), push(1_002, skip=(2060, 1940, 2300, 1980)), *docked(1_010)]
@@ -402,9 +515,14 @@ def test_another_cleaning_width_works_out_the_old_runs_again(home):
     assert after.spots.reached < before.spots.reached
 
 
-def test_a_map_whose_rooms_cannot_be_read_costs_the_coverage_and_not_the_run(home, caplog):
+@pytest.mark.parametrize("broken", [{"pixelSize": 0}, {"pixelSize": None}, {"pixels": [1, 2]}])
+def test_a_map_whose_rooms_cannot_be_read_costs_the_coverage_and_not_the_run(home, caplog, broken):
     raw = make_map("cleaning")
-    raw["layers"][-1]["compressedPixels"].pop()
+    if "pixels" in broken:
+        raw["layers"][-1]["compressedPixels"] = broken["pixels"]
+    else:
+        raw |= broken
+
     home.play(*status(10, "cleaning"), (12, MAP, deflate(raw)), *docked(30), until=100)
     home.crash()
     home.start()

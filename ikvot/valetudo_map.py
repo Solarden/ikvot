@@ -73,6 +73,10 @@ def parse(raw: dict) -> ValetudoMap:
 
 def _parse(raw: dict) -> ValetudoMap:
     meta = raw["metaData"]
+    vendor_map_id = meta.get("vendorMapId")
+    if vendor_map_id is not None and not _is_whole(vendor_map_id):
+        raise ValueError("vendorMapId is not a whole number")
+
     robots = _entities(raw, "robot_position")
     segments = tuple(
         Segment(id=str(layer["metaData"]["segmentId"]), name=layer["metaData"].get("name"), active=_active(layer))
@@ -82,7 +86,7 @@ def _parse(raw: dict) -> ValetudoMap:
 
     return ValetudoMap(
         placeholder=meta.get("defaultMap") is True,
-        vendor_map_id=meta.get("vendorMapId"),
+        vendor_map_id=vendor_map_id,
         segments=segments,
         # The firmware's own origin is drawn at the middle of the grid.
         origin=(raw["size"]["x"] // 2, raw["size"]["y"] // 2),
@@ -95,10 +99,15 @@ def _active(layer: dict) -> bool:
     return layer["metaData"].get("active") is True
 
 
+def _is_whole(value: object) -> bool:
+    # Up to what SQLite can store.
+    return type(value) is int and abs(value) < 2**63
+
+
 def _entities(raw: dict, entity_type: str) -> tuple[tuple[int, ...], ...]:
     found = tuple(tuple(entity["points"]) for entity in raw["entities"] if entity["type"] == entity_type)
     for points in found:
-        if not points or len(points) % 2 or any(type(value) is not int for value in points):
+        if not points or len(points) % 2 or not all(map(_is_whole, points)):
             raise ValueError("points are not pairs of whole numbers")
 
     return found
