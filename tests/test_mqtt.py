@@ -111,6 +111,7 @@ def test_home_assistant_hears_when_ikvot_goes_away(network, monkeypatch, connect
 
     will = ("ikvot/availability", "offline", {"qos": 1, "retain": True})
     goodbye = [("ikvot/availability", "offline", 1, True)] if connected else []
+
     assert published == [will, ("ikvot/state", "{}", 1, True), *goodbye]
 
 
@@ -158,6 +159,7 @@ def test_a_topic_the_broker_refuses_is_logged(caplog):
     assert caplog.messages == []
 
     client.on_subscribe(client, None, 1, [granted, refused], None)
+
     assert caplog.messages == ["broker.test:1883 as u: may not read b/+"]
 
 
@@ -171,4 +173,5 @@ def test_the_login_and_tls_come_from_the_config(monkeypatch, tmp_path):
 
     mqtt._client(config(tls=True), "id", [], lambda: None)
     mqtt._client(config(tls=True, ca_file=tmp_path / "ca"), "id", [], lambda: None)
+
     assert calls == [("u", MARKER), None, ("u", MARKER), str(tmp_path / "ca")]

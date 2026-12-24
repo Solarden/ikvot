@@ -34,6 +34,7 @@ def record(config: MqttConfig, recorder: Recorder, sensors: Sensors, stopped: Ca
     client.on_message = on_message
     client.connect_async(config.host, config.port)
     client.loop_start()
+
     try:
         while not stopped():
             try:
