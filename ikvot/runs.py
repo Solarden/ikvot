@@ -1,6 +1,6 @@
 """Finds the start and the end of a run in what Valetudo says about the robot. No I/O, all times in Unix ms."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 
 # Valetudo sends the flag and the battery level just after the status, so an end is settled once they had time to come.
@@ -49,51 +49,78 @@ class Ended:
 type Event = Started | Ended
 
 
+@dataclass(slots=True)
+class _Ending:
+    """The signs that the run is ending, forgotten when the robot goes on."""
+
+    # The status that ends the run when nothing follows it in time.
+    waiting_in: Status | None = None
+    waiting_since: int = 0
+    ended_at: int = 0
+    battery: int | None = None
+    stopped: bool = False
+    error: str | None = None
+    missed_end: bool = False
+    new_clean_asked: bool = False
+
+
 class RunDetector:
     """A run starts at `cleaning` and ends when the robot has stopped working and does not go on in time.
 
-    `last_seen` is the last stored moment of a run that was open when Ikvot stopped, or None.
+    For a run that was open when Ikvot stopped, `last_seen` is its last stored moment and `saved` its last `state`.
     """
 
-    def __init__(self, resume_window: int, last_seen: int | None = None) -> None:
+    def __init__(self, resume_window: int, last_seen: int | None = None, saved: dict | None = None) -> None:
         self._resume_window = resume_window
         self._last_seen = last_seen or 0
         self._in_run = last_seen is not None
         self._status: Status | None = None
-        self._resumable = False
+        self._unsure_since: int | None = None
         self._battery: int | None = None
-        self._map_lost = False
-        self._go_on()
+        saved = saved or {}
+        self._resumable: bool = saved.get("resumable", False)
+        self._map_lost: bool = saved.get("map_lost", False)
+        self._ending = _Ending(**saved.get("ending", {}))
+        if self._ending.waiting_in is not None:
+            self._ending.waiting_in = Status(self._ending.waiting_in)
 
-    def _go_on(self) -> None:
-        """Forget every sign that the run was ending."""
-        self._waiting_in: Status | None = None
-        self._waiting_since = 0
-        self._ended_at = 0
-        self._end_battery: int | None = None
-        self._stopped = False
-        self._error: str | None = None
-        self._missed_end = False
-        self._new_clean_asked = False
+    @property
+    def state(self) -> dict:
+        """What a restart in the middle of a run must not lose, ready for JSON."""
+        return {"resumable": self._resumable, "map_lost": self._map_lost, "ending": asdict(self._ending)}
 
     @property
     def in_run(self) -> bool:
         return self._in_run
 
     @property
-    def knows_status(self) -> bool:
-        return self._status is not None
-
-    @property
     def cleaning(self) -> bool:
         return self._status is Status.CLEANING
 
+    def knows_status(self, now: int) -> bool:
+        """False at the start and after a silence: the run may be over, and the next status tells."""
+        if self._status is None:
+            return False
+
+        if self._silence(now) <= SILENCE_MS:
+            return True
+
+        # Valetudo sends the status again only when it had lost the broker, so don't wait for it forever.
+        if self._unsure_since is None:
+            self._unsure_since = now
+
+        return now - self._unsure_since >= SETTLE_MS
+
     def status(self, status: Status, now: int) -> list[Event]:
-        # Valetudo repeats the status at every poll.
-        if status is self._status:
+        silence = self._silence(now)
+        if status is self._status and silence <= SILENCE_MS:
             return []
 
         events = self.tick(now)
+        if self._in_run and self._ending.waiting_in is None and silence > max(self._resume_window, SILENCE_MS):
+            self._ending.missed_end, self._ending.ended_at = True, self._last_seen
+            events.append(self._end())
+
         self._status = status
         if status is Status.CLEANING:
             events += self._clean(now)
@@ -105,45 +132,46 @@ class RunDetector:
         return events
 
     def _stop_working(self, status: Status, now: int) -> None:
+        ending = self._ending
         if status in (Status.RETURNING, Status.PAUSED):
-            self._waiting_in = None
-            self._stopped |= status is Status.PAUSED
+            ending.stopped |= status is Status.PAUSED
+            # A robot can report a pause once its error clears. It still has to go on in time.
+            if status is Status.RETURNING or ending.waiting_in is not Status.ERROR:
+                ending.waiting_in = None
         elif self._ends_work(status):
-            self._missed_end |= status is not Status.ERROR and self._silence(now) > SILENCE_MS
-            self._stopped |= status is Status.IDLE
+            ending.missed_end |= status is not Status.ERROR and self._silence(now) > SILENCE_MS
+            ending.stopped |= status is Status.IDLE
             if status is Status.ERROR:
-                self._error = "unknown error"
+                ending.error = "unknown error"
 
-            self._waiting_in, self._waiting_since = status, now
-            self._ended_at = self._last_seen if self._missed_end else now
-            self._end_battery = self._battery
+            ending.waiting_in, ending.waiting_since = status, now
+            ending.ended_at = self._last_seen if ending.missed_end else now
+            ending.battery = self._battery
 
     def _ends_work(self, status: Status) -> bool:
         # An error or an idle robot on the dock says nothing about the run that got it there. Docking always counts.
         if status is Status.DOCKED:
-            return self._waiting_in is not Status.DOCKED
+            return self._ending.waiting_in is not Status.DOCKED
 
-        return status in (Status.IDLE, Status.ERROR) and self._waiting_in is None
+        return status in (Status.IDLE, Status.ERROR) and self._ending.waiting_in is None
 
     def _clean(self, now: int) -> list[Event]:
         events: list[Event] = []
-        if self._new_clean_asked and not self._resumable:
-            events.append(self._end())
-        elif self._in_run and self._waiting_in is None and self._silence(now) > max(self._resume_window, SILENCE_MS):
-            self._missed_end, self._ended_at = True, self._last_seen
+        if self._ending.new_clean_asked:
             events.append(self._end())
 
         if not self._in_run:
             self._in_run, self._map_lost = True, False
             events.append(Started(now, self._battery))
 
-        self._go_on()
+        self._ending = _Ending()
 
         return events
 
     def seen(self, now: int) -> None:
         """The robot has just been heard from."""
         self._last_seen = now
+        self._unsure_since = None
 
     def _silence(self, now: int) -> int:
         return now - self._last_seen
@@ -153,54 +181,66 @@ class RunDetector:
 
     def battery(self, level: int) -> None:
         self._battery = level
-        if self._waiting_in is not None and self._end_battery is None:
-            self._end_battery = level
+        if self._ending.waiting_in is not None and self._ending.battery is None:
+            self._ending.battery = level
 
     def error_description(self, text: str) -> None:
-        if self._error is not None and self._status is Status.ERROR:
-            self._error = text
+        if self._status is Status.ERROR and self._ending.waiting_in is Status.ERROR:
+            self._ending.error = text
 
     def stop_asked(self) -> None:
         """Someone told the robot to stop or go home. Without this a run cut short looks like a finished one."""
         if self._status is Status.CLEANING:
-            self._stopped = True
+            self._ending.stopped = True
 
-    def clean_asked(self) -> None:
-        """Someone told the robot to clean, so a `cleaning` that follows is a new run and not the old one resumed.
+    def clean_asked(self, *, new_task: bool = False) -> None:
+        """Someone told the robot to clean, so a `cleaning` that follows may be a new run.
 
-        After an error it is the old one: that is how a freed robot is sent on.
+        Without rooms or zones, which make a `new_task`, the command also sends on a robot freed from an error or one
+        with an unfinished task.
         """
-        self._new_clean_asked = self._waiting_in in (Status.DOCKED, Status.IDLE)
+        waiting_in = self._ending.waiting_in
+        goes_on = waiting_in is Status.ERROR or self._resumable
+        self._ending.new_clean_asked = waiting_in is not None and (new_task or not goes_on)
 
     def map_lost(self) -> None:
-        self._map_lost = True
+        # On the dock it says nothing about the run that got the robot there.
+        if self._ending.waiting_in is not Status.DOCKED:
+            self._map_lost = True
 
     def tick(self, now: int) -> list[Event]:
-        if self._waiting_in is None or now - self._waiting_since < self._window():
+        ending = self._ending
+        if ending.waiting_in is None:
+            return []
+
+        # The clock was set back.
+        ending.waiting_since = min(ending.waiting_since, now)
+        if now - ending.waiting_since < self._window():
             return []
 
         return [self._end()]
 
     def _window(self) -> int:
-        if self._waiting_in is Status.ERROR:
+        ending = self._ending
+        if ending.waiting_in is Status.ERROR:
             return ERROR_WINDOW_MS
 
-        low = self._waiting_in is Status.DOCKED and self._end_battery is not None and self._end_battery <= LOW_BATTERY
+        low = ending.waiting_in is Status.DOCKED and ending.battery is not None and ending.battery <= LOW_BATTERY
 
         return max(self._resume_window, SETTLE_MS) if low or self._resumable else SETTLE_MS
 
     def _end(self) -> Ended:
+        ending = self._ending
         if self._map_lost:
             result, message = Result.ERROR, MAP_LOST
-        elif self._missed_end:
+        elif ending.missed_end:
             result, message = Result.ERROR, MISSED_END
-        elif self._error is not None:
-            result, message = Result.ERROR, self._error
+        elif ending.error is not None:
+            result, message = Result.ERROR, ending.error
         else:
-            result, message = Result.STOPPED if self._stopped or self._resumable else Result.FINISHED, None
+            result, message = Result.STOPPED if ending.stopped or self._resumable else Result.FINISHED, None
 
-        ended = Ended(self._ended_at, result, message, self._end_battery)
         self._in_run = False
-        self._go_on()
+        self._ending = _Ending()
 
-        return ended
+        return Ended(ending.ended_at, result, message, ending.battery)

@@ -37,6 +37,10 @@ def main() -> int:
     try:
         base_topic = f"{config.mqtt.topic_prefix}/{config.mqtt.identifier}"
         record(config.mqtt, Recorder(store, base_topic, config.resume_window * 1000), stop.is_set)
+    except ConfigError as error:
+        print(f"ikvot: {error}", file=sys.stderr)
+
+        return 2
     finally:
         store.close()
 

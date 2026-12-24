@@ -81,7 +81,7 @@ def test_a_run_is_open_until_it_ends(store, file):
     assert store.open_run() is None
 
     run = store.start_run(Started(1_000, 90))
-    assert store.open_run() == OpenRun(run, 1_000, 0, ())
+    assert store.open_run() == OpenRun(run, 1_000, 0, (), None)
 
     store.end_run(run, Ended(9_000, Result.ERROR, "stuck", 40), 125_000)
     assert store.open_run() is None
@@ -152,7 +152,7 @@ def test_a_restart_finds_the_open_run_with_its_last_strand(store, file):
     # The first store is still open, as after a crash that closed nothing.
     again = Store(file)
 
-    assert again.open_run() == OpenRun(run, 3_102, 1, (3, 4, 5, 6, 7, 8))
+    assert again.open_run() == OpenRun(run, 3_102, 1, (3, 4, 5, 6, 7, 8), None)
     again.close()
 
 
@@ -163,7 +163,7 @@ def test_an_open_run_without_pieces_was_last_seen_at_its_start(store):
 
     run = store.start_run(Started(3_000, None))
 
-    assert store.open_run() == OpenRun(run, 3_000, 0, ())
+    assert store.open_run() == OpenRun(run, 3_000, 0, (), None)
 
 
 def test_maps_that_differ_in_nonce_and_path_are_stored_once(store, file):
@@ -223,3 +223,12 @@ def test_the_last_map_is_the_one_of_the_newest_run_that_has_one(store):
         store.end_run(run, Ended(number * 1_000 + 500, "finished", None, None))
 
     assert store.last_map()["metaData"]["vendorMapId"] == make_map("remap")["metaData"]["vendorMapId"]
+
+
+def test_the_state_of_the_detector_lives_as_long_as_the_run_is_open(store, file):
+    run = store.start_run(Started(1_000, 90))
+    store.save_detector(run, {"resumable": True})
+    assert store.open_run().detector == {"resumable": True}
+
+    store.end_run(run, Ended(2_000, "finished", None, None))
+    assert rows(file, "SELECT detector FROM runs") == [(None,)]

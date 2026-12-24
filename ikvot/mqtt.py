@@ -8,14 +8,17 @@ from queue import Empty, SimpleQueue
 from paho.mqtt.client import Client
 from paho.mqtt.enums import CallbackAPIVersion
 
-from ikvot.config import MqttConfig
+from ikvot.config import ConfigError, MqttConfig
 from ikvot.recorder import Recorder
 
 log = logging.getLogger(__name__)
 
 
 def record(config: MqttConfig, recorder: Recorder, stopped: Callable[[], bool]) -> None:
-    """Feed the recorder until `stopped()`. A lost connection is retried for as long as it takes."""
+    """Feed the recorder until `stopped()`. A lost connection is retried for as long as it takes.
+
+    Raises ConfigError when the CA file can't be used.
+    """
     # paho calls back in its own thread. The queue keeps the recorder and its database in this one.
     messages: SimpleQueue[tuple[str, bytes, int]] = SimpleQueue()
     client = _client(config, recorder.topics)
@@ -60,7 +63,10 @@ def _client(config: MqttConfig, topics: list[str]) -> Client:
         client.username_pw_set(config.username, config.password or None)
 
     if config.tls:
-        client.tls_set(ca_certs=str(config.ca_file) if config.ca_file else None)
+        try:
+            client.tls_set(ca_certs=str(config.ca_file) if config.ca_file else None)
+        except OSError as error:
+            raise ConfigError(f"mqtt.ca_file: {error.strerror}") from None
 
     return client
 

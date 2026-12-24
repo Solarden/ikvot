@@ -108,7 +108,7 @@ def test_a_map_without_a_required_part_is_refused(missing):
         parse(raw)
 
 
-@pytest.mark.parametrize("points", [[], [1], [1, 2, 3], [1.5, 2], [True, 2], ["1", "2"], None, 7])
+@pytest.mark.parametrize("points", [[], [1], [1, 2, 3], [1.5, 2], [True, 2], ["1", "2"], [2**63, 1], None, 7])
 @pytest.mark.parametrize("entity_type", ["path", "robot_position"])
 def test_points_that_are_not_pairs_of_whole_numbers_are_refused(entity_type, points):
     raw = make_map("docked")
@@ -196,3 +196,12 @@ def test_a_docked_robot_at_the_origin_is_not_lost():
     held = make_map("lost_at_origin")
 
     assert kinds((0, held), (60_000, held), cleaning=False) == [Kind.USABLE, Kind.USABLE]
+
+
+@pytest.mark.parametrize("vendor_map_id", [[1], "1", 1.5, True, 2**63])
+def test_a_map_id_that_is_not_a_whole_number_is_refused(vendor_map_id):
+    raw = make_map("docked")
+    raw["metaData"]["vendorMapId"] = vendor_map_id
+
+    with pytest.raises(MapError):
+        parse(raw)

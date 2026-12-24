@@ -38,7 +38,8 @@ class Recorder:
         self._classifier = Classifier(parse(last_map) if last_map else None)
         run = store.open_run()
         self._run_id = run.id if run else None
-        self._detector = RunDetector(resume_window, run.last_seen if run else None)
+        self._saved = run.detector if run else None
+        self._detector = RunDetector(resume_window, run.last_seen, run.detector) if run else RunDetector(resume_window)
         self._tracker = PathTracker(run.strand, run.points) if run else PathTracker()
         self._map: dict | None = None
         self._area: int | None = None
@@ -63,9 +64,17 @@ class Recorder:
         except UnreadableError:
             log.warning("%s: dropped, unreadable", topic)
 
+        self._save_detector()
+
     def tick(self, now: int) -> None:
         """Call this about once a second: a run ends when nothing has happened for a while."""
         self._apply(self._detector.tick(now))
+
+    def _save_detector(self) -> None:
+        state = self._detector.state
+        if self._run_id is not None and state != self._saved:
+            self._store.save_detector(self._run_id, state)
+            self._saved = state
 
     def _on_status(self, payload: bytes, now: int) -> None:
         text = _text(payload)
@@ -98,7 +107,7 @@ class Recorder:
 
     def _on_zone_clean(self, payload: bytes, now: int) -> None:
         self._requested = None
-        self._detector.clean_asked()
+        self._detector.clean_asked(new_task=True)
 
     def _on_segment_clean(self, payload: bytes, now: int) -> None:
         try:
@@ -107,16 +116,17 @@ class Recorder:
             raise UnreadableError from None
 
         self._requested = now, segment_ids
-        self._detector.clean_asked()
+        self._detector.clean_asked(new_task=True)
 
     def _on_map(self, payload: bytes, now: int) -> None:
-        # At the start the broker sends its retained messages in any order. Without the status it is not known yet
-        # whether this map belongs to the run that is open in the store.
-        if not self._detector.knows_status:
+        # The broker and Valetudo may send the map before the status. Without the status it is not known yet whether
+        # this map belongs to the run that is open in the store.
+        if not self._detector.knows_status(now):
             self._early_map = payload
 
             return
 
+        self._early_map = None
         raw = inflate(payload)
         valetudo_map = parse(raw)
         self._detector.seen(now)
@@ -167,7 +177,7 @@ class Recorder:
                 self._end(event)
 
     def _start(self, started: Started) -> None:
-        self._run_id = self._store.start_run(started)
+        self._run_id, self._saved = self._store.start_run(started), None
         self._tracker = PathTracker()
         # Some firmwares keep the last run's path on the map until the new run has one.
         self._old_path = self._path
@@ -200,6 +210,12 @@ def _text(payload: bytes) -> str:
 
 def _number(payload: bytes) -> int:
     try:
-        return round(float(payload))
+        number = round(float(payload))
     except (ValueError, OverflowError):
         raise UnreadableError from None
+
+    # SQLite takes no whole number above 64 bits, and a retained one would stop Ikvot at every start.
+    if abs(number) >= 2**63:
+        raise UnreadableError
+
+    return number
