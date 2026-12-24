@@ -1,0 +1,22 @@
+# Copy to ikvot.toml and fill in. Relative paths start at this file's folder.
+
+[mqtt]
+host = "localhost"
+# 1883, or 8883 with TLS, when left out.
+# port = 1883
+tls = false
+# With TLS on: a CA certificate of your own. The system's certificates are used when left out.
+# ca_file = "ca.pem"
+
+# The broker user needs read access to <topic_prefix>/# and nothing else.
+# username = "ikvot"
+# A file that holds only the password. Or leave this out and set IKVOT_MQTT_PASSWORD.
+# password_file = "mqtt-password"
+
+# Both as in Valetudo's MQTT settings: the topic prefix, and the robot's identifier.
+topic_prefix = "valetudo"
+identifier = ""
+
+[store]
+# The database holds your floor plan. Keep it somewhere private.
+path = "ikvot.sqlite"
