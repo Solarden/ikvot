@@ -47,23 +47,6 @@ is stored as `finished`.
 
 Dreame robots send their path in several lines. Ikvot follows it only roughly, and nobody has tested it.
 
-## Development
-
-Needs [uv](https://docs.astral.sh/uv/).
-
-```sh
-uv sync
-uv run pytest -q
-uv run ruff check .
-pre-commit install    # secret scan, lint, and no commits straight to main
-```
-
-## License
-
-[AGPL-3.0-or-later](LICENSE). Copyright (C) 2026 Pawel Chraczynski. See [LICENSING.md](LICENSING.md).
-
-Ikvot is an independent project and is not affiliated with Valetudo.
-
 ## Sensors in Home Assistant
 
 They appear on their own under a device named Ikvot, as long as Home Assistant uses the same broker and has MQTT
@@ -83,3 +66,20 @@ The first run of a room therefore always shows 100%. The numbers mean something 
 
 A room you rename in Valetudo keeps its sensors and gets the new name. A room you remove or merge loses them. The
 sensors are unavailable while Ikvot is not running.
+
+## Development
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+uv run pytest -q
+uv run ruff check .
+pre-commit install    # secret scan, lint, and no commits straight to main
+```
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). Copyright (C) 2026 Pawel Chraczynski. See [LICENSING.md](LICENSING.md).
+
+Ikvot is an independent project and is not affiliated with Valetudo.

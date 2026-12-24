@@ -41,10 +41,10 @@ class Sensors:
         self._store = store
         self._recorder = recorder
         # Home Assistant allows only these characters in the ids it reads from a topic.
-        self._id = "ikvot_" + re.sub(r"[^A-Za-z0-9_-]", "_", identifier)
-        self._setup_topic = f"{discovery_prefix}/device/{self._id}/config"
-        self._state_topic = f"ikvot/{self._id}/state"
-        self.availability_topic = f"ikvot/{self._id}/availability"
+        self.id = "ikvot_" + re.sub(r"[^A-Za-z0-9_-]", "_", identifier)
+        self._setup_topic = f"{discovery_prefix}/device/{self.id}/config"
+        self._state_topic = f"ikvot/{self.id}/state"
+        self.availability_topic = f"ikvot/{self.id}/availability"
         self._connected = False
         self._basis: object = None
         self._published: dict[str, str] = {}
@@ -107,7 +107,7 @@ class Sensors:
             components |= {f"room_{segment_id}_{key}": {"platform": "sensor"} for key in ROOM_SENSORS}
 
         return {
-            "device": {"identifiers": [self._id], "name": "Ikvot"},
+            "device": {"identifiers": [self.id], "name": "Ikvot"},
             "origin": {"name": "Ikvot", "support_url": "https://github.com/Solarden/ikvot"},
             "availability_topic": self.availability_topic,
             "state_topic": self._state_topic,
@@ -117,7 +117,7 @@ class Sensors:
     def _sensor(self, component_id: str, name: str, value: str, options: dict) -> dict:
         return {
             "platform": "sensor",
-            "unique_id": f"{self._id}_{component_id}",
+            "unique_id": f"{self.id}_{component_id}",
             "name": name,
             "value_template": f"{{{{ {value} }}}}",
             **options,

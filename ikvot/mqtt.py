@@ -24,7 +24,7 @@ def record(config: MqttConfig, recorder: Recorder, sensors: Sensors, stopped: Ca
     """
     # paho calls back in its own thread. The queue keeps the recorder and its database in this one.
     events: SimpleQueue[tuple[int, Callable[[], None]]] = SimpleQueue()
-    client = _client(config, recorder.topics, lambda: events.put((_now(), sensors.connected)))
+    client = _client(config, sensors.id, recorder.topics, lambda: events.put((_now(), sensors.connected)))
     client.will_set(sensors.availability_topic, "offline", qos=1, retain=True)
 
     def on_message(client: Client, userdata, message: MQTTMessage) -> None:
@@ -57,7 +57,7 @@ def _say_goodbye(client: Client, availability_topic: str) -> None:
             client.publish(availability_topic, "offline", qos=1, retain=True).wait_for_publish(timeout=2)
 
 
-def _client(config: MqttConfig, topics: list[str], connected: Callable[[], None]) -> Client:
+def _client(config: MqttConfig, client_id: str, topics: list[str], connected: Callable[[], None]) -> Client:
     broker = f"{config.host}:{config.port} as {config.username or 'anonymous'}"
 
     def on_connect(client: Client, userdata, flags, reason_code, properties) -> None:
@@ -79,7 +79,9 @@ def _client(config: MqttConfig, topics: list[str], connected: Callable[[], None]
         if reason_code.is_failure:
             log.warning("%s: disconnected, %s", broker, reason_code)
 
-    client = Client(CallbackAPIVersion.VERSION2)
+    # With an id of its own the broker ends the old connection when a new one comes. Otherwise the old one's last will
+    # can follow minutes later and say `offline` about a working Ikvot.
+    client = Client(CallbackAPIVersion.VERSION2, client_id)
     client.on_connect = on_connect
     client.on_connect_fail = lambda client, userdata: log.warning("%s: can't connect, trying again", broker)
     client.on_subscribe = on_subscribe
