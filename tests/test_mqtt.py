@@ -95,6 +95,17 @@ def test_every_connection_subscribes_again_unless_it_was_refused(monkeypatch, ca
     assert MARKER not in caplog.text
 
 
+def test_a_topic_the_broker_refuses_is_logged(caplog):
+    client = mqtt._client(config(), ["a", "b/+"])
+    granted, refused = SimpleNamespace(is_failure=False), SimpleNamespace(is_failure=True)
+
+    client.on_subscribe(client, None, 1, [granted, granted], None)
+    assert caplog.messages == []
+
+    client.on_subscribe(client, None, 1, [granted, refused], None)
+    assert caplog.messages == ["broker.test:1883 as u: may not read b/+"]
+
+
 def test_the_login_and_tls_come_from_the_config(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(Client, "username_pw_set", lambda client, name, password: calls.append((name, password)))
