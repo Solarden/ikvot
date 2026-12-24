@@ -214,3 +214,11 @@ def test_a_segment_id_with_other_characters_is_refused(segment_id):
 
     with pytest.raises(MapError):
         parse(raw)
+
+
+@pytest.mark.parametrize(("name", "stored"), [("Kid \ud83d", "Kid ?"), ("", None), (7, "7"), ("Łazienka", "Łazienka")])
+def test_a_room_name_can_always_be_stored(name, stored):
+    raw = make_map("docked")
+    raw["layers"][-1]["metaData"]["name"] = name
+
+    assert parse(raw).segments[-1].name == stored

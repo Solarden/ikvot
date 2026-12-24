@@ -10,6 +10,8 @@ ERROR_WINDOW_MS = 30 * 60_000
 LOW_BATTERY = 30
 # Valetudo sends a map at least this often, whatever the robot does. A longer silence hides a part of the run.
 SILENCE_MS = 5 * 60_000
+# After a lost connection Valetudo sends the map and, seconds later, the status.
+STATUS_WAIT_MS = 30_000
 
 MISSED_END = "Ikvot did not see the run end"
 MAP_LOST = "map lost"
@@ -67,7 +69,7 @@ class _Ending:
 class RunDetector:
     """A run starts at `cleaning` and ends when the robot has stopped working and does not go on in time.
 
-    For a run that was open when Ikvot stopped, `last_seen` is its last stored moment and `saved` its last `state`.
+    For a run that was open when Ikvot stopped, `last_seen` and `saved` are what `last_seen` and `state` were then.
     """
 
     def __init__(self, resume_window: int, last_seen: int | None = None, saved: dict | None = None) -> None:
@@ -75,7 +77,9 @@ class RunDetector:
         self._last_seen = last_seen or 0
         self._in_run = last_seen is not None
         self._status: Status | None = None
-        self._unsure_since: int | None = None
+        # The first and the last map of those that wait for a status.
+        self._unsure_since = 0
+        self._unsure_until = 0
         self._battery: int | None = None
         saved = saved or {}
         self._resumable: bool = saved.get("resumable", False)
@@ -90,8 +94,9 @@ class RunDetector:
         return {"resumable": self._resumable, "map_lost": self._map_lost, "ending": asdict(self._ending)}
 
     @property
-    def in_run(self) -> bool:
-        return self._in_run
+    def last_seen(self) -> int:
+        """When the robot was last heard from."""
+        return self._last_seen
 
     @property
     def cleaning(self) -> bool:
@@ -105,11 +110,13 @@ class RunDetector:
         if self._silence(now) <= SILENCE_MS:
             return True
 
-        # Valetudo sends the status again only when it had lost the broker, so don't wait for it forever.
-        if self._unsure_since is None:
+        if now - self._unsure_until > SILENCE_MS:
             self._unsure_since = now
 
-        return now - self._unsure_since >= SETTLE_MS
+        self._unsure_until = now
+
+        # No status comes when only the maps had stopped for a while.
+        return now - self._unsure_since >= STATUS_WAIT_MS
 
     def status(self, status: Status, now: int) -> list[Event]:
         silence = self._silence(now)
@@ -120,6 +127,9 @@ class RunDetector:
         if self._in_run and self._ending.waiting_in is None and silence > max(self._resume_window, SILENCE_MS):
             self._ending.missed_end, self._ending.ended_at = True, self._last_seen
             events.append(self._end())
+
+        if status in (Status.DOCKED, Status.IDLE) and silence > SILENCE_MS and self._may_go_on():
+            self._ending.missed_end = True
 
         self._status = status
         if status is Status.CLEANING:
@@ -138,6 +148,7 @@ class RunDetector:
             # A robot can report a pause once its error clears. It still has to go on in time.
             if status is Status.RETURNING or ending.waiting_in is not Status.ERROR:
                 ending.waiting_in = None
+                ending.ended_at, ending.battery = now, self._battery
         elif self._ends_work(status):
             ending.missed_end |= status is not Status.ERROR and self._silence(now) > SILENCE_MS
             ending.stopped |= status is Status.IDLE
@@ -158,6 +169,7 @@ class RunDetector:
     def _clean(self, now: int) -> list[Event]:
         events: list[Event] = []
         if self._ending.new_clean_asked:
+            self._ending.ended_at = self._ending.ended_at or now
             events.append(self._end())
 
         if not self._in_run:
@@ -171,7 +183,6 @@ class RunDetector:
     def seen(self, now: int) -> None:
         """The robot has just been heard from."""
         self._last_seen = now
-        self._unsure_since = None
 
     def _silence(self, now: int) -> int:
         return now - self._last_seen
@@ -200,8 +211,11 @@ class RunDetector:
         with an unfinished task.
         """
         waiting_in = self._ending.waiting_in
-        goes_on = waiting_in is Status.ERROR or self._resumable
-        self._ending.new_clean_asked = waiting_in is not None and (new_task or not goes_on)
+        if new_task:
+            self._ending.new_clean_asked = self._in_run and self._status not in (None, Status.CLEANING)
+        else:
+            goes_on = waiting_in in (None, Status.ERROR) or self._resumable
+            self._ending.new_clean_asked = not goes_on
 
     def map_lost(self) -> None:
         # On the dock it says nothing about the run that got the robot there.
@@ -218,7 +232,14 @@ class RunDetector:
         if now - ending.waiting_since < self._window():
             return []
 
+        if self._silence(now) > SILENCE_MS and self._may_go_on():
+            ending.missed_end = True
+
         return [self._end()]
+
+    def _may_go_on(self) -> bool:
+        """Whether the robot is only recharging. Out of Ikvot's sight it may then clean the rest and dock again."""
+        return self._ending.waiting_in in (Status.DOCKED, Status.IDLE) and self._window() > SETTLE_MS
 
     def _window(self) -> int:
         ending = self._ending

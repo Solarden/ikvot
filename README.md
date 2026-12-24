@@ -35,11 +35,12 @@ How a run ends up in the database:
 |---|---|
 | The robot cleans and docks | one run, `finished`, about a minute after docking |
 | It docks with 30% battery or less, or with an unfinished task, and goes on within `recorder.resume_window` (4 hours) | still one run |
+| It is sent to rooms or zones while it is paused, on its way home or waiting on the dock | a new run |
 | It is paused and sent home, stopped, or sent home over MQTT (Home Assistant does that) | `stopped` |
 | It gets stuck and goes on within half an hour, unless you send it to rooms or zones | still one run |
 | It gets stuck and stays there, or is brought home | `error`, with the robot's message |
 | It loses its map | `error`, `map lost` |
-| Ikvot hears nothing for more than 5 minutes and finds the robot docked | `error`, since the end of the path is missing |
+| Ikvot hears nothing for more than 5 minutes and finds the robot docked, also after a recharge | `error`, since a part of the path may be missing |
 
 A robot sent home from Valetudo's own page or with its button looks the same as one that has finished, so that run
 is stored as `finished`.

@@ -6,6 +6,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import product
 
+from ikvot.valetudo_map import segment_id, segment_name
+
 SPOT_PIXELS = 2
 SPOT_CM2 = 100
 # A room nobody asked for counts as cleaned from this share of its floor up. Less is a robot passing through.
@@ -53,13 +55,13 @@ def cover(raw: dict, strands: Iterable[Sequence[int]], width: int, asked_for: Se
     floor = set().union(*(spots for _, spots in rooms.values()))
     distances = _distances(floor, strands, pixel * SPOT_PIXELS, width / 2 + pixel * math.sqrt(2))
     covered = []
-    for segment_id, (name, spots) in rooms.items():
+    for room, (name, spots) in rooms.items():
         near = {spot for spot in spots if spot in distances}
         reached = {spot for spot in near if distances[spot] <= width / 2}
-        cleaned = len(reached) >= CLEANED_SHARE * len(spots) if asked_for is None else segment_id in asked_for
+        cleaned = len(reached) >= CLEANED_SHARE * len(spots) if asked_for is None else room in asked_for
         if spots and cleaned:
             covered.append(
-                RoomSpots(segment_id, name, frozenset(reached), frozenset(near - reached), frozenset(spots - near))
+                RoomSpots(room, name, frozenset(reached), frozenset(near - reached), frozenset(spots - near))
             )
 
     return covered
@@ -111,21 +113,21 @@ def _rooms(raw: dict) -> dict[str, tuple[str | None, set[Spot]]]:
         if layer["type"] != "segment":
             continue
 
-        segment_id = str(layer["metaData"]["segmentId"])
-        names[segment_id] = layer["metaData"].get("name")
+        room = segment_id(layer)
+        names[room] = segment_name(layer)
         runs = layer["compressedPixels"]
         if sum(map(abs, runs[2::3])) > MAX_PIXELS:
             raise ValueError("a room larger than any map")
 
         for x, y, count in zip(runs[::3], runs[1::3], runs[2::3], strict=True):
             for pixel in range(x, x + count):
-                pixels[(pixel // SPOT_PIXELS, y // SPOT_PIXELS), segment_id] += 1
+                pixels[(pixel // SPOT_PIXELS, y // SPOT_PIXELS), room] += 1
 
     # A spot has four pixels, so only an even split leaves two rooms here, and then the last one gets it.
-    owners = {spot: segment_id for (spot, segment_id), count in sorted(pixels.items()) if count >= 2}
-    rooms = {segment_id: (name, set()) for segment_id, name in names.items()}
-    for spot, segment_id in owners.items():
-        rooms[segment_id][1].add(spot)
+    owners = {spot: room for (spot, room), count in sorted(pixels.items()) if count >= 2}
+    rooms = {room: (name, set()) for room, name in names.items()}
+    for spot, room in owners.items():
+        rooms[room][1].add(spot)
 
     return rooms
 
@@ -147,7 +149,9 @@ def _distances(floor: set[Spot], strands: Iterable[Sequence[int]], size: int, li
         return range(max(first, low[axis]), min(last, high[axis]) + 1)
 
     for x0, y0, x1, y1 in _lines(strands):
-        for spot in product(cells(0, x0, x1), cells(1, y0, y1)):
+        columns, rows = cells(0, x0, x1), cells(1, y0, y1)
+        # The box around a long slanted line can be far larger than the floor.
+        for spot in product(columns, rows) if len(columns) * len(rows) < len(floor) else floor:
             if spot in floor:
                 distance = _to_line((spot[0] + 0.5) * size, (spot[1] + 0.5) * size, x0, y0, x1, y1)
                 if distance <= limit and distance < distances.get(spot, math.inf):

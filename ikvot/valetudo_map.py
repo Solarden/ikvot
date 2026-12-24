@@ -84,7 +84,7 @@ def _parse(raw: dict) -> ValetudoMap:
 
     robots = _entities(raw, "robot_position")
     segments = tuple(
-        Segment(id=_segment_id(layer), name=_name(layer), active=_active(layer))
+        Segment(id=segment_id(layer), name=segment_name(layer), active=_active(layer))
         for layer in raw["layers"]
         if layer["type"] == "segment"
     )
@@ -100,18 +100,19 @@ def _parse(raw: dict) -> ValetudoMap:
     )
 
 
-def _segment_id(layer: dict) -> str:
-    segment_id = str(layer["metaData"]["segmentId"])
-    if not _SEGMENT_ID.fullmatch(segment_id):
+def segment_id(layer: dict) -> str:
+    text = str(layer["metaData"]["segmentId"])
+    if not _SEGMENT_ID.fullmatch(text):
         raise ValueError("a segmentId with other characters than letters, digits, _ and -")
 
-    return segment_id
+    return text
 
 
-def _name(layer: dict) -> str | None:
+def segment_name(layer: dict) -> str | None:
     name = layer["metaData"].get("name")
 
-    return str(name) if name else None
+    # A name cut in the middle of an emoji can't be stored.
+    return str(name).encode(errors="replace").decode() if name else None
 
 
 def _active(layer: dict) -> bool:

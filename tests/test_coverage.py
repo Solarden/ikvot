@@ -197,3 +197,19 @@ def test_a_history_goes_back_to_the_last_time_the_room_was_mapped(older, kept):
 def test_an_empty_history_stays_empty():
     assert same_floor([]) == []
     assert often_missed([]) == {}
+
+
+def test_one_stray_pixel_far_away_does_not_take_forever():
+    raw = make_map("docked")
+    raw["layers"][-1]["compressedPixels"] += [10**7, 10**7, 2]
+
+    rooms = cover(raw, [[*path(), 5 * 10**7, 5 * 10**7]], 25, None)
+
+    assert len(rooms) == 4
+
+
+def test_a_room_name_can_always_be_stored():
+    raw = make_map("docked")
+    raw["layers"][-1]["metaData"]["name"] = "Kid \ud83d"
+
+    assert "Kid ?" in [room.name for room in cover(raw, [path()], 25, None)]

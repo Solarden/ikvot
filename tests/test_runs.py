@@ -271,9 +271,7 @@ def test_the_battery_goes_with_the_start_and_the_end():
     detector.battery(70)
 
     assert started == [Started(1_000, 95)]
-    assert detector.in_run
     assert detector.tick(62_000) == [Ended(2_000, Result.FINISHED, None, 60)]
-    assert not detector.in_run
 
 
 def test_an_error_after_a_silence_is_the_reason_the_run_ended():
@@ -352,16 +350,64 @@ def test_a_clock_set_back_does_not_keep_the_run_open():
     assert play(*steps, (51, "tick", None)) == [(100,), (110, "finished", None)]
 
 
-def test_the_status_is_in_doubt_after_a_silence_until_it_comes_again_or_a_minute_passes():
+def test_the_status_is_in_doubt_after_a_silence_until_it_comes_again_or_maps_come_for_half_a_minute():
     detector = RunDetector(WINDOW)
     assert not detector.knows_status(0)
 
     detector.status(Status.CLEANING, 0)
     assert detector.knows_status(5 * MINUTE)
     assert not detector.knows_status(5 * MINUTE + 1)
-    assert not detector.knows_status(6 * MINUTE)
-    assert detector.knows_status(6 * MINUTE + 1)
+    assert not detector.knows_status(5.5 * MINUTE)
+    assert detector.knows_status(5.5 * MINUTE + 1)
 
-    detector.status(Status.CLEANING, 6 * MINUTE + 2)
-    assert detector.knows_status(6 * MINUTE + 2)
+    detector.status(Status.CLEANING, 6 * MINUTE)
+    assert detector.knows_status(6 * MINUTE)
     assert not detector.knows_status(12 * MINUTE)
+
+
+def test_one_map_between_two_silences_does_not_end_the_doubt():
+    detector = RunDetector(WINDOW)
+    detector.status(Status.CLEANING, 0)
+
+    assert not detector.knows_status(60 * MINUTE)
+    assert not detector.knows_status(120 * MINUTE)
+
+
+def test_a_recharging_robot_out_of_sight_may_have_cleaned_the_rest():
+    steps = [*LOW, (90, "tick", None), (100, "status", "docked"), (246, "tick", None)]
+
+    assert play(*steps, silent=(90.1, 100)) == [(1,), (6, "error", "Ikvot did not see the run end")]
+
+
+def test_a_recharge_whose_time_runs_out_in_a_silence_has_an_unknown_end():
+    assert play(*LOW, (90, "tick", None), (246, "tick", None), silent=(90.1, 250)) == [
+        (1,),
+        (6, "error", "Ikvot did not see the run end"),
+    ]
+
+
+@pytest.mark.parametrize("status", ["cleaning", "returning"])
+def test_a_recharging_robot_that_goes_on_out_of_sight_is_still_one_run(status):
+    steps = [*LOW, *statuses((100, status)), (105, "battery", 80), *statuses((110, "docked"))]
+
+    assert play(*steps, (111, "tick", None), silent=(7, 100)) == [(1,), (110, "finished", None)]
+
+
+@pytest.mark.parametrize("status", ["paused", "returning", "moving"])
+def test_a_new_task_for_a_robot_that_was_not_done_ends_the_run_there(status):
+    steps = [(0, "status", "cleaning"), (5, "status", status), (20, "clean_asked", {"new_task": True})]
+    ended = {"paused": (5, "stopped", None), "returning": (5, "finished", None), "moving": (20.1, "finished", None)}
+
+    assert play(*steps, *statuses((20.1, "cleaning"))) == [(0,), ended[status], (20.1,)]
+
+
+def test_a_new_task_for_a_robot_that_is_cleaning_changes_nothing():
+    steps = [(0, "status", "cleaning"), (5, "clean_asked", {"new_task": True})]
+
+    assert play(*steps, *statuses((6, "paused"), (7, "cleaning"))) == [(0,)]
+
+
+def test_a_plain_start_after_a_pause_goes_on_with_the_run():
+    steps = [*statuses((0, "cleaning"), (5, "paused")), (20, "clean_asked", None), *statuses((20.1, "cleaning"))]
+
+    assert play(*steps) == [(0,)]
