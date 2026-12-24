@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 from ikvot.config import ConfigError, load_config
+from ikvot.home_assistant import Sensors
 from ikvot.mqtt import record
 from ikvot.recorder import Recorder
 from ikvot.store import Store, StoreError
@@ -37,7 +38,8 @@ def main() -> int:
     try:
         base_topic = f"{config.mqtt.topic_prefix}/{config.mqtt.identifier}"
         recorder = Recorder(store, base_topic, config.resume_window * 1000, config.cleaning_width)
-        record(config.mqtt, recorder, stop.is_set)
+        sensors = Sensors(store, recorder, config.mqtt.identifier, config.discovery_prefix)
+        record(config.mqtt, recorder, sensors, stop.is_set)
     except ConfigError as error:
         print(f"ikvot: {error}", file=sys.stderr)
 

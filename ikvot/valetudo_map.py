@@ -1,6 +1,7 @@
 """One map push from Valetudo: inflate it, read what Ikvot needs, and tell a usable map from a lost one."""
 
 import json
+import re
 import zlib
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -31,6 +32,10 @@ class ValetudoMap:
     robot: Point | None = field(repr=False)
     # Flat [x0, y0, x1, y1, ...] in cm. Some firmwares send several separate lines; a docked map has none.
     paths: tuple[tuple[int, ...], ...] = field(repr=False)
+
+
+# Robots number their rooms. The id also becomes part of Home Assistant's ids and templates.
+_SEGMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class Kind(StrEnum):
@@ -79,7 +84,7 @@ def _parse(raw: dict) -> ValetudoMap:
 
     robots = _entities(raw, "robot_position")
     segments = tuple(
-        Segment(id=str(layer["metaData"]["segmentId"]), name=layer["metaData"].get("name"), active=_active(layer))
+        Segment(id=_segment_id(layer), name=_name(layer), active=_active(layer))
         for layer in raw["layers"]
         if layer["type"] == "segment"
     )
@@ -93,6 +98,20 @@ def _parse(raw: dict) -> ValetudoMap:
         robot=(robots[0][0], robots[0][1]) if robots else None,
         paths=_entities(raw, "path"),
     )
+
+
+def _segment_id(layer: dict) -> str:
+    segment_id = str(layer["metaData"]["segmentId"])
+    if not _SEGMENT_ID.fullmatch(segment_id):
+        raise ValueError("a segmentId with other characters than letters, digits, _ and -")
+
+    return segment_id
+
+
+def _name(layer: dict) -> str | None:
+    name = layer["metaData"].get("name")
+
+    return str(name) if name else None
 
 
 def _active(layer: dict) -> bool:
@@ -119,6 +138,11 @@ class Classifier:
     def __init__(self, last_known: ValetudoMap | None = None) -> None:
         self._segmented = last_known if last_known and last_known.segments else None
         self._at_origin_since: int | None = None
+
+    @property
+    def segmented(self) -> ValetudoMap | None:
+        """The last good map with rooms."""
+        return self._segmented
 
     def classify(self, valetudo_map: ValetudoMap, *, now: int, cleaning: bool) -> Kind:
         """`now` is the map's arrival time in Unix ms."""

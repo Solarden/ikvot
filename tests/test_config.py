@@ -28,6 +28,7 @@ def test_a_minimal_config_gets_the_defaults(tmp_path):
     assert (mqtt.topic_prefix, mqtt.identifier) == ("valetudo", "robot")
     assert config.store_path == tmp_path / "ikvot.sqlite"
     assert (config.resume_window, config.cleaning_width) == (14_400, 25)
+    assert config.discovery_prefix == "homeassistant"
 
 
 def test_tls_moves_the_default_port(tmp_path):
@@ -188,4 +189,15 @@ def test_a_cleaning_width_no_robot_has_is_refused(tmp_path, width):
     path.write_text(path.read_text() + f"[coverage]\ncleaning_width = {width}")
 
     with pytest.raises(ConfigError, match="coverage.cleaning_width: must be between 5 and 100"):
+        load_config(path, {})
+
+
+def test_the_discovery_prefix_can_be_set_and_is_a_plain_topic(tmp_path):
+    path = write(tmp_path)
+    good = path.read_text()
+    path.write_text(good + '[home_assistant]\ndiscovery_prefix = "ha/discovery"')
+    assert load_config(path, {}).discovery_prefix == "ha/discovery"
+
+    path.write_text(good + '[home_assistant]\ndiscovery_prefix = "ha/#"')
+    with pytest.raises(ConfigError, match="home_assistant.discovery_prefix: must be a plain topic name"):
         load_config(path, {})

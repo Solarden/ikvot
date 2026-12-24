@@ -205,3 +205,12 @@ def test_a_map_id_that_is_not_a_whole_number_is_refused(vendor_map_id):
 
     with pytest.raises(MapError):
         parse(raw)
+
+
+@pytest.mark.parametrize("segment_id", ["", "7'] }}", "a b", "7" * 65])
+def test_a_segment_id_with_other_characters_is_refused(segment_id):
+    raw = make_map("docked")
+    raw["layers"][-1]["metaData"]["segmentId"] = segment_id
+
+    with pytest.raises(MapError):
+        parse(raw)

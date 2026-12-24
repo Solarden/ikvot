@@ -29,3 +29,7 @@ path = "ikvot.sqlite"
 # [coverage]
 # How wide a strip the robot cleans, in cm. Valetudo does not say. 25 when left out. A change applies to old runs too.
 # cleaning_width = 25
+
+# [home_assistant]
+# Where Home Assistant looks for new devices on the broker. Change it only if you changed it there.
+# discovery_prefix = "homeassistant"

@@ -4,7 +4,7 @@ import hashlib
 import json
 import sqlite3
 import zlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -58,6 +58,9 @@ MIGRATIONS = [
         spots BLOB NOT NULL,                 -- zlib of JSON: reached, near and missed, each a list of [x, y]
         PRIMARY KEY (run_id, segment_id)
     );
+    """,
+    """
+    CREATE TABLE announced_rooms (segment_id TEXT PRIMARY KEY);  -- the rooms Home Assistant has sensors for
     """,
 ]
 
@@ -254,6 +257,33 @@ class Store:
             )
 
         return rooms
+
+    def last_run(self) -> tuple[int, str] | None:
+        """The id and the result of the newest run that has ended."""
+        return self._db.execute(
+            "SELECT id, result FROM runs WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
+    def last_cleaned(self, vendor_map_id: int | None) -> dict[str, int]:
+        """When the last run that cleaned each room of a map ended, by segment id."""
+        return dict(
+            self._db.execute(
+                """
+                SELECT segment_id, max(ended_at)
+                FROM run_rooms JOIN runs ON runs.id = run_id JOIN maps ON maps.id = map_id
+                WHERE vendor_map_id IS ? GROUP BY segment_id
+                """,
+                (vendor_map_id,),
+            )
+        )
+
+    def announced_rooms(self) -> frozenset[str]:
+        return frozenset(row[0] for row in self._db.execute("SELECT segment_id FROM announced_rooms"))
+
+    def set_announced_rooms(self, segment_ids: Iterable[str]) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM announced_rooms")
+            self._db.executemany("INSERT INTO announced_rooms VALUES (?)", [(room,) for room in segment_ids])
 
 
 def _pack(value: object) -> bytes:
