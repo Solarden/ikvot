@@ -182,6 +182,7 @@ class Store:
         kept = raw | {"metaData": meta, "entities": entities}
         data = json.dumps(kept, sort_keys=True, separators=(",", ":")).encode()
         digest = hashlib.sha256(data).hexdigest()
+
         with self._db:
             self._db.execute(
                 "INSERT INTO maps (sha256, vendor_map_id, data) VALUES (?, ?, ?) ON CONFLICT (sha256) DO NOTHING",

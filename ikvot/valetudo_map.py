@@ -126,6 +126,7 @@ def _is_whole(value: object) -> bool:
 
 def _entities(raw: dict, entity_type: str) -> tuple[tuple[int, ...], ...]:
     found = tuple(tuple(entity["points"]) for entity in raw["entities"] if entity["type"] == entity_type)
+
     for points in found:
         if not points or len(points) % 2 or not all(map(_is_whole, points)):
             raise ValueError("points are not pairs of whole numbers")

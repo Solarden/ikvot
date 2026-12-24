@@ -16,6 +16,7 @@ def play(
     """The events as (minute started) or (minute ended, result, message), with a tick after every step."""
     detector = RunDetector(window, last_seen)
     events = []
+
     for minute, method, argument in steps:
         now = round(minute * MINUTE)
         # The maps that Valetudo keeps sending, except in a silence.
@@ -136,6 +137,7 @@ def test_an_unfinished_task_waits_and_is_stopped_when_nothing_follows():
     assert play(*steps, (246, "tick", None)) == [(1,), (6, "stopped", None)]
 
     resumed = [*statuses((200, "cleaning"), (210, "docked")), (210.1, "flag", "none"), (211, "tick", None)]
+
     assert play(*steps, *resumed) == [(1,), (210, "finished", None)]
 
 

@@ -120,6 +120,7 @@ def test_a_clean_is_stored_with_its_rooms_path_map_battery_and_area(home):
 
     ((data,),) = home.rows("SELECT data FROM runs JOIN maps ON maps.id = map_id")
     robot = [e["points"] for e in json.loads(zlib.decompress(data))["entities"] if e["type"] == "robot_position"]
+
     # The last map with a path, not the docked one after it.
     assert robot == [list(WHOLE[-2:])]
 

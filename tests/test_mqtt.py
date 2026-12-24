@@ -103,6 +103,7 @@ def test_a_topic_the_broker_refuses_is_logged(caplog):
     assert caplog.messages == []
 
     client.on_subscribe(client, None, 1, [granted, refused], None)
+
     assert caplog.messages == ["broker.test:1883 as u: may not read b/+"]
 
 
@@ -116,4 +117,5 @@ def test_the_login_and_tls_come_from_the_config(monkeypatch, tmp_path):
 
     mqtt._client(config(tls=True), [])
     mqtt._client(config(tls=True, ca_file=tmp_path / "ca"), [])
+
     assert calls == [("u", MARKER), None, ("u", MARKER), str(tmp_path / "ca")]
