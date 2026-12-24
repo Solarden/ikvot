@@ -495,6 +495,7 @@ def test_the_coverage_of_a_finished_run_is_there_when_it_ends(home):
     assert [run.run_id for run in rooms["9"]] == [2, 1]
     assert list(rooms) == ["9"]
     skipped = missed(rooms["9"][0], reachable(rooms["9"]))
+
     assert skipped == {(x, y) for x in range(206, 230) for y in range(194, 198)}
 
 
@@ -519,6 +520,7 @@ def test_another_cleaning_width_works_out_the_old_runs_again(home):
 @pytest.mark.parametrize("broken", [{"pixelSize": 0}, {"pixelSize": None}, {"pixels": [1, 2]}])
 def test_a_map_whose_rooms_cannot_be_read_costs_the_coverage_and_not_the_run(home, caplog, broken):
     raw = make_map("cleaning")
+
     if "pixels" in broken:
         raw["layers"][-1]["compressedPixels"] = broken["pixels"]
     else:

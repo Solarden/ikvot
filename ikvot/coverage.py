@@ -55,6 +55,7 @@ def cover(raw: dict, strands: Iterable[Sequence[int]], width: int, asked_for: Se
     floor = set().union(*(spots for _, spots in rooms.values()))
     distances = _distances(floor, strands, pixel * SPOT_PIXELS, width / 2 + pixel * math.sqrt(2))
     covered = []
+
     for room, (name, spots) in rooms.items():
         near = {spot for spot in spots if spot in distances}
         reached = {spot for spot in near if distances[spot] <= width / 2}
@@ -70,6 +71,7 @@ def cover(raw: dict, strands: Iterable[Sequence[int]], width: int, asked_for: Se
 def same_floor(runs: Sequence[RoomRun]) -> list[RoomRun]:
     """The runs of one room, newest first, up to the first one from before the room was mapped anew."""
     kept: list[RoomRun] = []
+
     for run in runs:
         if run.vendor_map_id != runs[0].vendor_map_id or not _floors_match(run.spots.floor, runs[0].spots.floor):
             break
@@ -109,6 +111,7 @@ def often_missed(runs: Sequence[RoomRun]) -> dict[Spot, int]:
 def _rooms(raw: dict) -> dict[str, tuple[str | None, set[Spot]]]:
     pixels: Counter[tuple[Spot, str]] = Counter()
     names: dict[str, str | None] = {}
+
     for layer in raw["layers"]:
         if layer["type"] != "segment":
             continue
@@ -150,6 +153,7 @@ def _distances(floor: set[Spot], strands: Iterable[Sequence[int]], size: int, li
 
     for x0, y0, x1, y1 in _lines(strands):
         columns, rows = cells(0, x0, x1), cells(1, y0, y1)
+
         # The box around a long slanted line can be far larger than the floor.
         for spot in product(columns, rows) if len(columns) * len(rows) < len(floor) else floor:
             if spot in floor:
@@ -162,6 +166,7 @@ def _distances(floor: set[Spot], strands: Iterable[Sequence[int]], size: int, li
 
 def _lines(strands: Iterable[Sequence[int]]) -> set[tuple[int, int, int, int]]:
     lines = set()
+
     for points in strands:
         # A strand of one point is a line of no length.
         ends = [*points[2:], *points[-2:]] if len(points) > 2 else points

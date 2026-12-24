@@ -251,6 +251,7 @@ class Store:
     def room_runs(self, since: int) -> dict[str, list[RoomRun]]:
         """The runs that cleaned each room and ended at `since` or later, newest first, by segment id."""
         rooms: dict[str, list[RoomRun]] = {}
+
         for run_id, ended_at, vendor_map_id, segment_id, name, spots in self._db.execute(
             """
             SELECT runs.id, ended_at, vendor_map_id, segment_id, name, spots

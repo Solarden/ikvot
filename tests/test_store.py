@@ -258,6 +258,7 @@ def test_coverage_comes_back_as_it_was_stored_and_replaces_the_one_before(store)
     first = RoomSpots("7", "Kitchen", frozenset({(1, 2), (3, 4)}), frozenset({(5, 6)}), frozenset())
     second = RoomSpots("9", None, frozenset(), frozenset(), frozenset({(7, 8)}))
     runs = []
+
     for number in range(2):
         runs.append(store.start_run(Started(number * 1_000, None)))
         store.set_map(runs[-1], make_map("docked"))
