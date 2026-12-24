@@ -21,6 +21,7 @@ _KEYS = {
     },
     "store": {"path": str},
     "recorder": {"resume_window": int},
+    "coverage": {"cleaning_width": int},
 }
 _TYPE_NAMES = {str: "a string", int: "a whole number", bool: "true or false"}
 
@@ -46,6 +47,7 @@ class Config:
     mqtt: MqttConfig
     store_path: Path
     resume_window: int  # seconds
+    cleaning_width: int  # cm
 
 
 def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
@@ -76,6 +78,7 @@ def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
         ),
         store_path=_resolve(path.parent, _required(store, "store", "path")),
         resume_window=_resume_window(raw.get("recorder", {}).get("resume_window", 4 * 60 * 60)),
+        cleaning_width=_cleaning_width(raw.get("coverage", {}).get("cleaning_width", 25)),
     )
 
 
@@ -156,6 +159,13 @@ def _resume_window(seconds: int) -> int:
         raise ConfigError("recorder.resume_window: must not be negative")
 
     return seconds
+
+
+def _cleaning_width(width: int) -> int:
+    if not 5 <= width <= 100:
+        raise ConfigError("coverage.cleaning_width: must be between 5 and 100")
+
+    return width
 
 
 def _topic(value: str, name: str) -> str:

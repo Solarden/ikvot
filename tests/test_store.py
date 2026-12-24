@@ -6,6 +6,7 @@ import zlib
 import pytest
 
 from ikvot import store as store_module
+from ikvot.coverage import RoomRun, RoomSpots
 from ikvot.path import Piece
 from ikvot.runs import Ended, Result, Started
 from ikvot.store import OpenRun, Store, StoreError
@@ -33,15 +34,15 @@ def rows(file, sql: str) -> list[tuple]:
         db.close()
 
 
-def test_a_new_file_gets_schema_1_and_is_readable_by_its_owner_only(store, file):
-    assert rows(file, "PRAGMA user_version") == [(1,)]
+def test_a_new_file_gets_the_schema_and_is_readable_by_its_owner_only(store, file):
+    assert rows(file, "PRAGMA user_version") == [(2,)]
     assert rows(file, "PRAGMA journal_mode") == [("wal",)]
     assert {stat.S_IMODE(path.stat().st_mode) for path in file.parent.iterdir()} == {0o600}
 
 
 def test_a_file_from_a_newer_ikvot_is_refused_and_left_alone(file):
     db = sqlite3.connect(file)
-    db.execute("PRAGMA user_version = 2")
+    db.execute("PRAGMA user_version = 3")
     db.close()
     before = file.read_bytes()
 
@@ -60,7 +61,7 @@ def test_a_later_schema_is_applied_once_to_a_file_that_keeps_its_runs(file, monk
     for _ in range(2):
         Store(file).close()
 
-    assert rows(file, "PRAGMA user_version") == [(2,)]
+    assert rows(file, "PRAGMA user_version") == [(3,)]
     assert rows(file, "SELECT started_at FROM runs") == [(1_000,)]
     assert rows(file, "SELECT * FROM extra") == []
 
@@ -73,7 +74,7 @@ def test_a_schema_that_fails_halfway_leaves_the_file_as_it_was(file, monkeypatch
     with pytest.raises(sqlite3.OperationalError, match="runs already exists"):
         Store(file)
 
-    assert rows(file, "PRAGMA user_version") == [(1,)]
+    assert rows(file, "PRAGMA user_version") == [(2,)]
     assert rows(file, "SELECT name FROM sqlite_master WHERE name = 'extra'") == []
 
 
@@ -223,3 +224,53 @@ def test_the_last_map_is_the_one_of_the_newest_run_that_has_one(store):
         store.end_run(run, Ended(number * 1_000 + 500, "finished", None, None))
 
     assert store.last_map()["metaData"]["vendorMapId"] == make_map("remap")["metaData"]["vendorMapId"]
+
+
+def test_a_file_of_schema_1_gets_coverage_for_its_old_runs(file, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(store_module, "MIGRATIONS", store_module.MIGRATIONS[:1])
+        old = Store(file)
+        run = old.start_run(Started(1_000, None))
+        old.set_map(run, make_map("docked"))
+        old.end_run(run, Ended(2_000, "finished", None, None))
+        old.close()
+
+    store = Store(file)
+
+    assert store.runs_without_coverage(25) == [run]
+    store.close()
+
+
+def test_coverage_comes_back_as_it_was_stored_and_replaces_the_one_before(store):
+    first = RoomSpots("7", "Kitchen", frozenset({(1, 2), (3, 4)}), frozenset({(5, 6)}), frozenset())
+    second = RoomSpots("9", None, frozenset(), frozenset(), frozenset({(7, 8)}))
+    runs = []
+    for number in range(2):
+        runs.append(store.start_run(Started(number * 1_000, None)))
+        store.set_map(runs[-1], make_map("docked"))
+        store.end_run(runs[-1], Ended(number * 1_000 + 500, "finished", None, None))
+        store.set_coverage(runs[-1], 20, [second])
+        store.set_coverage(runs[-1], 25, [first, second])
+
+    vendor_map_id = make_map("docked")["metaData"]["vendorMapId"]
+    assert store.runs_without_coverage(25) == []
+    assert store.runs_without_coverage(20) == runs
+    assert store.room_runs(since=501) == {
+        "7": [RoomRun(runs[1], 1_500, vendor_map_id, first)],
+        "9": [RoomRun(runs[1], 1_500, vendor_map_id, second)],
+    }
+    assert [run.run_id for run in store.room_runs(since=500)["7"]] == runs[::-1]
+
+
+def test_a_stored_run_gives_back_its_map_strands_and_rooms(store):
+    run = store.start_run(Started(1_000, None))
+    store.set_map(run, make_map("docked"))
+    for piece in (Piece(0, (1, 2)), Piece(1, (3, 4)), Piece(1, (5, 6))):
+        store.add_piece(run, piece, 1_100)
+
+    assert store.stored_run(run).rooms is None
+    store.set_rooms(run, ["7"], "command")
+
+    stored = store.stored_run(run)
+    assert (stored.strands, stored.rooms) == ([[1, 2], [3, 4, 5, 6]], ["7"])
+    assert stored.map["layers"] == make_map("docked")["layers"]

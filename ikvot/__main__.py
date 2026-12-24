@@ -36,7 +36,8 @@ def main() -> int:
 
     try:
         base_topic = f"{config.mqtt.topic_prefix}/{config.mqtt.identifier}"
-        record(config.mqtt, Recorder(store, base_topic, config.resume_window * 1000), stop.is_set)
+        recorder = Recorder(store, base_topic, config.resume_window * 1000, config.cleaning_width)
+        record(config.mqtt, recorder, stop.is_set)
     finally:
         store.close()
 

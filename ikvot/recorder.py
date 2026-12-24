@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Callable
 
+from ikvot.coverage import cover
 from ikvot.path import PathTracker
 from ikvot.runs import Ended, Event, RunDetector, Started, Status
 from ikvot.store import Store
@@ -18,8 +19,9 @@ REQUEST_VALID_MS = 60_000
 class Recorder:
     """Takes messages and the time in one thread, writes to the store. All times are Unix ms."""
 
-    def __init__(self, store: Store, base_topic: str, resume_window: int) -> None:
+    def __init__(self, store: Store, base_topic: str, resume_window: int, cleaning_width: int) -> None:
         self._store = store
+        self._cleaning_width = cleaning_width
         self._handlers: dict[str, Callable[[bytes, int], None]] = {
             f"{base_topic}/MapData/map-data": self._on_map,
             f"{base_topic}/StatusStateAttribute/status": self._on_status,
@@ -48,6 +50,7 @@ class Recorder:
         self._old_path: tuple[int, ...] | None = None
         self._warned_of_lines = False
         self._early_map: bytes | None = None
+        self._work_out_coverage()
 
     @property
     def topics(self) -> list[str]:
@@ -185,6 +188,19 @@ class Recorder:
         self._store.end_run(self._run_id, ended, self._area)
         log.info("run %d ended: %s%s", self._run_id, ended.result, f", {ended.message}" if ended.message else "")
         self._run_id = None
+        self._work_out_coverage()
+
+    def _work_out_coverage(self) -> None:
+        for run_id in self._store.runs_without_coverage(self._cleaning_width):
+            run = self._store.stored_run(run_id)
+            try:
+                rooms = cover(run.map, run.strands, self._cleaning_width, run.rooms)
+            except (ValueError, KeyError, TypeError):
+                # Stored as a run without rooms, so that it is not tried again at every start.
+                log.warning("run %d: no coverage, its map can't be read", run_id)
+                rooms = []
+
+            self._store.set_coverage(run_id, self._cleaning_width, rooms)
 
 
 class UnreadableError(ValueError):

@@ -26,7 +26,8 @@ def test_a_minimal_config_gets_the_defaults(tmp_path):
     assert (mqtt.host, mqtt.port, mqtt.tls, mqtt.ca_file) == ("broker.test", 1883, False, None)
     assert (mqtt.username, mqtt.password) == ("", "")
     assert (mqtt.topic_prefix, mqtt.identifier) == ("valetudo", "robot")
-    assert (config.store_path, config.resume_window) == (tmp_path / "ikvot.sqlite", 14_400)
+    assert config.store_path == tmp_path / "ikvot.sqlite"
+    assert (config.resume_window, config.cleaning_width) == (14_400, 25)
 
 
 def test_tls_moves_the_default_port(tmp_path):
@@ -172,8 +173,19 @@ def test_the_example_needs_only_the_identifier_filled_in(tmp_path):
     assert load_config(path, {}).mqtt.host == "localhost"
 
 
-def test_the_resume_window_can_be_set(tmp_path):
+def test_the_resume_window_and_the_cleaning_width_can_be_set(tmp_path):
     path = write(tmp_path)
-    path.write_text(path.read_text() + "[recorder]\nresume_window = 0")
+    path.write_text(path.read_text() + "[recorder]\nresume_window = 0\n[coverage]\ncleaning_width = 100")
 
-    assert load_config(path, {}).resume_window == 0
+    config = load_config(path, {})
+
+    assert (config.resume_window, config.cleaning_width) == (0, 100)
+
+
+@pytest.mark.parametrize("width", [4, 101])
+def test_a_cleaning_width_no_robot_has_is_refused(tmp_path, width):
+    path = write(tmp_path)
+    path.write_text(path.read_text() + f"[coverage]\ncleaning_width = {width}")
+
+    with pytest.raises(ConfigError, match="coverage.cleaning_width: must be between 5 and 100"):
+        load_config(path, {})
