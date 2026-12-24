@@ -25,6 +25,7 @@ def record(config: MqttConfig, recorder: Recorder, stopped: Callable[[], bool]) 
     client.on_message = lambda client, userdata, message: messages.put((message.topic, message.payload, _now()))
     client.connect_async(config.host, config.port)
     client.loop_start()
+
     try:
         while not stopped():
             try:

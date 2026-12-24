@@ -124,6 +124,7 @@ class RunDetector:
             return []
 
         events = self.tick(now)
+
         if self._in_run and self._ending.waiting_in is None and silence > max(self._resume_window, SILENCE_MS):
             self._ending.missed_end, self._ending.ended_at = True, self._last_seen
             events.append(self._end())
@@ -132,6 +133,7 @@ class RunDetector:
             self._ending.missed_end = True
 
         self._status = status
+
         if status is Status.CLEANING:
             events += self._clean(now)
         elif self._in_run:
@@ -143,8 +145,10 @@ class RunDetector:
 
     def _stop_working(self, status: Status, now: int) -> None:
         ending = self._ending
+
         if status in (Status.RETURNING, Status.PAUSED):
             ending.stopped |= status is Status.PAUSED
+
             # A robot can report a pause once its error clears. It still has to go on in time.
             if status is Status.RETURNING or ending.waiting_in is not Status.ERROR:
                 ending.waiting_in = None
@@ -168,6 +172,7 @@ class RunDetector:
 
     def _clean(self, now: int) -> list[Event]:
         events: list[Event] = []
+
         if self._ending.new_clean_asked:
             self._ending.ended_at = self._ending.ended_at or now
             events.append(self._end())
@@ -211,6 +216,7 @@ class RunDetector:
         with an unfinished task.
         """
         waiting_in = self._ending.waiting_in
+
         if new_task:
             self._ending.new_clean_asked = self._in_run and self._status not in (None, Status.CLEANING)
         else:
@@ -252,6 +258,7 @@ class RunDetector:
 
     def _end(self) -> Ended:
         ending = self._ending
+
         if self._map_lost:
             result, message = Result.ERROR, MAP_LOST
         elif ending.missed_end:

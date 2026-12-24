@@ -23,6 +23,7 @@ class PathTracker:
             return None
 
         known = len(self._points)
+
         if points[:known] != self._points:
             self._strand += 1
             known = 0

@@ -135,7 +135,7 @@ def test_pieces_are_committed_in_their_order_of_arrival(store, file):
     ]
 
 
-def test_a_piece_or_a_map_of_no_run_is_refused(store, file):
+def test_a_piece_of_no_run_is_refused(store, file):
     with pytest.raises(sqlite3.IntegrityError):
         store.add_piece(5, Piece(0, (1, 2)), 1_000)
 
@@ -171,6 +171,7 @@ def test_maps_that_differ_in_nonce_and_path_are_stored_once(store, file):
     for number, upto in enumerate((40, 200)):
         run = store.start_run(Started(number * 1_000, 90))
         raw = make_map("cleaning", upto=upto)
+
         for entity in raw["entities"]:
             if entity["type"] == "robot_position":
                 entity.update(points=[1900, 1900], metaData={"angle": 0})
@@ -184,6 +185,7 @@ def test_maps_that_differ_in_nonce_and_path_are_stored_once(store, file):
 
     del raw["metaData"]["nonce"]
     raw["entities"] = [entity for entity in raw["entities"] if entity["type"] != "path"]
+
     assert json.loads(zlib.decompress(data)) == raw
 
 
@@ -233,6 +235,7 @@ def test_the_state_of_the_detector_lives_as_long_as_the_run_is_open(store, file)
     assert store.open_run() == OpenRun(run, 1_600, 0, (), {"resumable": False})
 
     store.end_run(run, Ended(2_000, "finished", None, None))
+
     assert rows(file, "SELECT detector, last_seen, area_cm2 FROM runs") == [(None, None, 70_000)]
 
 

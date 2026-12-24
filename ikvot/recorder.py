@@ -114,6 +114,7 @@ class Recorder:
 
     def _on_operation(self, payload: bytes, now: int) -> None:
         operation = _text(payload)
+
         if operation in ("STOP", "HOME"):
             self._detector.stop_asked()
         elif operation == "START":
@@ -173,6 +174,7 @@ class Recorder:
         self, run_id: int, raw: dict, valetudo_map: ValetudoMap, path: tuple[int, ...] | None, now: int
     ) -> None:
         active = [segment.id for segment in valetudo_map.segments if segment.active]
+
         if active and not self._rooms_active:
             self._rooms_active = True
             self._store.set_rooms(run_id, active, "active")
