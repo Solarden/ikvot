@@ -79,8 +79,8 @@ def _client(config: MqttConfig, client_id: str, topics: list[str], connected: Ca
         if reason_code.is_failure:
             log.warning("%s: disconnected, %s", broker, reason_code)
 
-    # With an id of its own the broker ends the old connection when a new one comes. Otherwise the old one's last will
-    # can follow minutes later and say `offline` about a working Ikvot.
+    # The broker drops the old connection when one with the same id comes. Under another id the old one would live on
+    # for a minute or two, and then its last will would say `offline` about a working Ikvot.
     client = Client(CallbackAPIVersion.VERSION2, client_id)
     client.on_connect = on_connect
     client.on_connect_fail = lambda client, userdata: log.warning("%s: can't connect, trying again", broker)

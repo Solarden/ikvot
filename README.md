@@ -28,6 +28,8 @@ uv run python -m ikvot record --config ikvot.toml
   `homeassistant/device/+/config`. Nothing else.
 - **The password** goes into a file of its own (`mqtt.password_file`) or into `IKVOT_MQTT_PASSWORD`, never into
   `ikvot.toml`.
+- **One Ikvot per robot.** The broker keeps throwing out two of them in turn, the log fills with `disconnected`, and
+  both miss parts of the run.
 
 How a run ends up in the database:
 
