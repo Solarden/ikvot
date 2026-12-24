@@ -8,7 +8,8 @@ tls = false
 # With TLS on: a CA certificate of your own. The system's certificates are used when left out.
 # ca_file = "ca.pem"
 
-# The broker user needs read access to <topic_prefix>/# and nothing else.
+# The broker user needs read access to <topic_prefix>/#, and for the sensors write access to ikvot/# and
+# homeassistant/device/+/config. Nothing else.
 # username = "ikvot"
 # A file that holds only the password. Or leave this out and set IKVOT_MQTT_PASSWORD.
 # password_file = "mqtt-password"
@@ -29,3 +30,7 @@ path = "ikvot.sqlite"
 # [coverage]
 # How wide a strip the robot cleans, in cm. Valetudo does not say. 25 when left out. A change applies to old runs too.
 # cleaning_width = 25
+
+# [home_assistant]
+# Where Home Assistant looks for new devices on the broker. Change it only if you changed it there.
+# discovery_prefix = "homeassistant"

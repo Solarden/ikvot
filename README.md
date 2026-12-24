@@ -8,8 +8,8 @@ Home Assistant sensors through MQTT discovery, and as a Lovelace card.
 
 ## Status
 
-Pre-alpha. The recorder works: it stores every run in a SQLite file. Nothing shows the runs yet, and the
-database format can still change.
+Pre-alpha. The recorder works: it stores every run in a SQLite file and gives Home Assistant its sensors. The web
+page and the card are not there yet, and the database format can still change.
 
 ## Recording runs
 
@@ -24,9 +24,12 @@ uv run python -m ikvot record --config ikvot.toml
 - **The database holds your floor plan** and where the robot went, in the file named by `store.path`. Ikvot
   creates it readable for your user only, and leaves the rights of a file that is already there. Keep it, and its
   backups, somewhere private.
-- **The broker user** needs read access to `<topic_prefix>/#` and nothing else.
+- **The broker user** needs read access to `<topic_prefix>/#`, and for the sensors write access to `ikvot/#` and
+  `homeassistant/device/+/config`. Nothing else.
 - **The password** goes into a file of its own (`mqtt.password_file`) or into `IKVOT_MQTT_PASSWORD`, never into
   `ikvot.toml`.
+- **One Ikvot per robot.** The broker keeps throwing out two of them in turn, the log fills with `disconnected`, and
+  both miss parts of the run.
 
 How a run ends up in the database:
 
@@ -45,6 +48,26 @@ A robot sent home from Valetudo's own page or with its button looks the same as 
 is stored as `finished`.
 
 Dreame robots send their path in several lines. Ikvot follows it only roughly, and nobody has tested it.
+
+## Sensors in Home Assistant
+
+They appear on their own under a device named Ikvot, as long as Home Assistant uses the same broker and has MQTT
+discovery on, which is its default.
+
+| Sensor | Value |
+|---|---|
+| `sensor.ikvot_<room>_last_cleaned` | when the last finished run that cleaned the room ended |
+| `sensor.ikvot_<room>_coverage` | how much of the room that run covered, in % |
+| `sensor.ikvot_<room>_missed_area` | the floor it skipped, in m² |
+| `sensor.ikvot_<room>_runs_30d` | how many finished runs cleaned the room in the last 30 days |
+| `sensor.ikvot_last_run_coverage` | the same as the room's coverage, over all rooms of the last run |
+| `sensor.ikvot_last_run_result` | `finished`, `stopped` or `error` |
+
+Floor that no run of the last 90 days has reached, such as under a low sofa, counts neither as covered nor as missed.
+The first run of a room therefore always shows 100%. The numbers mean something from the second run on.
+
+A room you rename in Valetudo keeps its sensors and gets the new name. A room you remove or merge loses them. The
+sensors are unavailable while Ikvot is not running.
 
 ## Development
 

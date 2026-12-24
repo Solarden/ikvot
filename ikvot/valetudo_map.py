@@ -141,6 +141,11 @@ class Classifier:
         self._segmented = last_known if last_known and last_known.segments else None
         self._at_origin_since: int | None = None
 
+    @property
+    def segmented(self) -> ValetudoMap | None:
+        """The last good map with rooms."""
+        return self._segmented
+
     def classify(self, valetudo_map: ValetudoMap, *, now: int, cleaning: bool) -> Kind:
         """`now` is the map's arrival time in Unix ms."""
         # Valetudo draws the placeholder itself, so it says nothing about where the robot is.

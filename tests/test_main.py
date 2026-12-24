@@ -24,23 +24,23 @@ def run(monkeypatch, tmp_path):
 
 GOOD = (
     '[mqtt]\nhost = "h"\nidentifier = "robot"\n[store]\npath = "ikvot.sqlite"\n'
-    "[recorder]\nresume_window = 60\n[coverage]\ncleaning_width = 30\n"
+    "[recorder]\nresume_window = 60\n[coverage]\ncleaning_width = 30\n[home_assistant]\ndiscovery_prefix = \"ha\"\n"
 )
 
 
 def test_a_recorder_is_started_from_the_config_and_the_store_closed_after_it(run, monkeypatch):
     seen = []
 
-    def record(config, recorder, stopped):
+    def record(config, recorder, sensors, stopped):
         settings = recorder._detector._resume_window, recorder._cleaning_width
-        seen.append((config.host, recorder.topics[0], settings, stopped()))
+        seen.append((config.host, recorder.topics[0], settings, sensors._setup_topic, stopped()))
 
     closed = []
     monkeypatch.setattr(main_module, "record", record)
     monkeypatch.setattr(Store, "close", lambda store: closed.append(True))
 
     assert run(GOOD) == 0
-    assert seen == [("h", "valetudo/robot/MapData/map-data", (60_000, 30), False)]
+    assert seen == [("h", "valetudo/robot/MapData/map-data", (60_000, 30), "ha/device/ikvot_robot/config", False)]
     assert closed == [True]
 
 

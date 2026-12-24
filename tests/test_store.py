@@ -35,14 +35,14 @@ def rows(file, sql: str) -> list[tuple]:
 
 
 def test_a_new_file_gets_the_schema_and_is_readable_by_its_owner_only(store, file):
-    assert rows(file, "PRAGMA user_version") == [(2,)]
+    assert rows(file, "PRAGMA user_version") == [(3,)]
     assert rows(file, "PRAGMA journal_mode") == [("wal",)]
     assert {stat.S_IMODE(path.stat().st_mode) for path in file.parent.iterdir()} == {0o600}
 
 
 def test_a_file_from_a_newer_ikvot_is_refused_and_left_alone(file):
     db = sqlite3.connect(file)
-    db.execute("PRAGMA user_version = 3")
+    db.execute("PRAGMA user_version = 4")
     db.close()
     before = file.read_bytes()
 
@@ -61,7 +61,7 @@ def test_a_later_schema_is_applied_once_to_a_file_that_keeps_its_runs(file, monk
     for _ in range(2):
         Store(file).close()
 
-    assert rows(file, "PRAGMA user_version") == [(3,)]
+    assert rows(file, "PRAGMA user_version") == [(4,)]
     assert rows(file, "SELECT started_at FROM runs") == [(1_000,)]
     assert rows(file, "SELECT * FROM extra") == []
 
@@ -74,7 +74,7 @@ def test_a_schema_that_fails_halfway_leaves_the_file_as_it_was(file, monkeypatch
     with pytest.raises(sqlite3.OperationalError, match="runs already exists"):
         Store(file)
 
-    assert rows(file, "PRAGMA user_version") == [(2,)]
+    assert rows(file, "PRAGMA user_version") == [(3,)]
     assert rows(file, "SELECT name FROM sqlite_master WHERE name = 'extra'") == []
 
 

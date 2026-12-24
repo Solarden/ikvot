@@ -22,6 +22,7 @@ _KEYS = {
     "store": {"path": str},
     "recorder": {"resume_window": int},
     "coverage": {"cleaning_width": int},
+    "home_assistant": {"discovery_prefix": str},
 }
 _TYPE_NAMES = {str: "a string", int: "a whole number", bool: "true or false"}
 
@@ -48,6 +49,7 @@ class Config:
     store_path: Path
     resume_window: int  # seconds
     cleaning_width: int  # cm
+    discovery_prefix: str
 
 
 def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
@@ -79,6 +81,9 @@ def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
         store_path=_resolve(path.parent, _required(store, "store", "path")),
         resume_window=_resume_window(raw.get("recorder", {}).get("resume_window", 4 * 60 * 60)),
         cleaning_width=_cleaning_width(raw.get("coverage", {}).get("cleaning_width", 25)),
+        discovery_prefix=_topic(
+            raw.get("home_assistant", {}).get("discovery_prefix", "homeassistant"), "home_assistant.discovery_prefix"
+        ),
     )
 
 

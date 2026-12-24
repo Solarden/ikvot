@@ -59,6 +59,13 @@ class Recorder:
     def topics(self) -> list[str]:
         return [*self._handlers, self._entity_commands]
 
+    @property
+    def rooms(self) -> tuple[int | None, dict[str, str | None]] | None:
+        """The vendorMapId of the last good map and its rooms' names by segment id, or None before the first one."""
+        last = self._classifier.segmented
+
+        return (last.vendor_map_id, {segment.id: segment.name for segment in last.segments}) if last else None
+
     def on_message(self, topic: str, payload: bytes, now: int) -> None:
         # The only topic outside the table is the one with the wildcard.
         handler = self._handlers.get(topic, self._on_operation)
