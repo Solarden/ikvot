@@ -34,6 +34,7 @@ MIGRATIONS = [
         battery_end INTEGER,
         map_id INTEGER REFERENCES maps(id),
         detector TEXT,                       -- JSON of RunDetector.state while the run is open
+        last_seen INTEGER,                   -- Unix ms, while the run is open: when the robot was last heard from
         CHECK ((ended_at IS NULL) = (result IS NULL))
     );
     CREATE UNIQUE INDEX runs_one_open ON runs ((ended_at IS NULL)) WHERE ended_at IS NULL;
@@ -57,7 +58,6 @@ class StoreError(Exception):
 @dataclass(frozen=True, slots=True)
 class OpenRun:
     id: int
-    # When its last piece arrived, or its start when none did.
     last_seen: int
     # The last strand stored so far, to go on from after a restart.
     strand: int
@@ -94,14 +94,18 @@ class Store:
     def open_run(self) -> OpenRun | None:
         run = self._db.execute(
             """
-            SELECT id, coalesce((SELECT max(arrived_at) FROM path_pieces WHERE run_id = runs.id), started_at), detector
+            SELECT id, detector, max(
+                started_at,
+                coalesce(last_seen, 0),
+                coalesce((SELECT max(arrived_at) FROM path_pieces WHERE run_id = runs.id), 0)
+            )
             FROM runs WHERE ended_at IS NULL
             """
         ).fetchone()
         if run is None:
             return None
 
-        run_id, last_seen, detector = run
+        run_id, detector, last_seen = run
         pieces = self._db.execute(
             """
             SELECT strand, points FROM path_pieces
@@ -133,15 +137,19 @@ class Store:
                 (json.dumps(segment_ids), source, run_id),
             )
 
-    def save_detector(self, run_id: int, state: dict) -> None:
+    def save_open_run(self, run_id: int, detector: dict, last_seen: int, area_cm2: int | None) -> None:
         with self._db:
-            self._db.execute("UPDATE runs SET detector = ? WHERE id = ?", (json.dumps(state), run_id))
+            self._db.execute(
+                "UPDATE runs SET detector = ?, last_seen = ?, area_cm2 = coalesce(?, area_cm2) WHERE id = ?",
+                (json.dumps(detector), last_seen, area_cm2, run_id),
+            )
 
     def end_run(self, run_id: int, ended: Ended, area_cm2: int | None = None) -> None:
         with self._db:
             updated = self._db.execute(
                 """
-                UPDATE runs SET ended_at = ?, result = ?, message = ?, battery_end = ?, area_cm2 = ?, detector = NULL
+                UPDATE runs SET ended_at = ?, result = ?, message = ?, battery_end = ?,
+                    area_cm2 = coalesce(?, area_cm2), detector = NULL, last_seen = NULL
                 WHERE id = ? AND ended_at IS NULL
                 """,
                 (ended.at, ended.result, ended.message, ended.battery, area_cm2, run_id),
@@ -182,3 +190,5 @@ class Store:
             self._db.execute(
                 "UPDATE runs SET map_id = (SELECT id FROM maps WHERE sha256 = ?) WHERE id = ?", (digest, run_id)
             )
+            # The map it replaced.
+            self._db.execute("DELETE FROM maps WHERE id NOT IN (SELECT map_id FROM runs WHERE map_id IS NOT NULL)")

@@ -227,8 +227,20 @@ def test_the_last_map_is_the_one_of_the_newest_run_that_has_one(store):
 
 def test_the_state_of_the_detector_lives_as_long_as_the_run_is_open(store, file):
     run = store.start_run(Started(1_000, 90))
-    store.save_detector(run, {"resumable": True})
-    assert store.open_run().detector == {"resumable": True}
+    store.save_open_run(run, {"resumable": True}, last_seen=1_500, area_cm2=70_000)
+    store.save_open_run(run, {"resumable": False}, last_seen=1_600, area_cm2=None)
+    assert store.open_run() == OpenRun(run, 1_600, 0, (), {"resumable": False})
 
     store.end_run(run, Ended(2_000, "finished", None, None))
-    assert rows(file, "SELECT detector FROM runs") == [(None,)]
+    assert rows(file, "SELECT detector, last_seen, area_cm2 FROM runs") == [(None, None, 70_000)]
+
+
+def test_a_map_that_no_run_has_any_more_is_dropped(store, file):
+    first = store.start_run(Started(1_000, 90))
+    store.set_map(first, make_map("docked"))
+    store.end_run(first, Ended(2_000, "finished", None, None))
+    second = store.start_run(Started(3_000, 90))
+    for variant in ("docked", "remap", "temporary"):
+        store.set_map(second, make_map(variant))
+
+    assert rows(file, "SELECT count(*) FROM maps") == [(2,)]

@@ -13,6 +13,7 @@ log = logging.getLogger(__name__)
 
 # A robot starts a few seconds after it is asked to. Later than this, something else started it.
 REQUEST_VALID_MS = 60_000
+SAVE_EVERY_MS = 60_000
 
 
 class Recorder:
@@ -38,7 +39,8 @@ class Recorder:
         self._classifier = Classifier(parse(last_map) if last_map else None)
         run = store.open_run()
         self._run_id = run.id if run else None
-        self._saved = run.detector if run else None
+        self._saved: dict | None = None
+        self._saved_at = 0
         self._detector = RunDetector(resume_window, run.last_seen, run.detector) if run else RunDetector(resume_window)
         self._tracker = PathTracker(run.strand, run.points) if run else PathTracker()
         self._map: dict | None = None
@@ -48,7 +50,7 @@ class Recorder:
         self._path: tuple[int, ...] | None = None
         self._old_path: tuple[int, ...] | None = None
         self._warned_of_lines = False
-        self._early_map: bytes | None = None
+        self._early_map: tuple[dict, ValetudoMap] | None = None
 
     @property
     def topics(self) -> list[str]:
@@ -64,17 +66,27 @@ class Recorder:
         except UnreadableError:
             log.warning("%s: dropped, unreadable", topic)
 
-        self._save_detector()
+        self._save_open_run()
 
     def tick(self, now: int) -> None:
         """Call this about once a second: a run ends when nothing has happened for a while."""
         self._apply(self._detector.tick(now))
 
-    def _save_detector(self) -> None:
-        state = self._detector.state
-        if self._run_id is not None and state != self._saved:
-            self._store.save_detector(self._run_id, state)
-            self._saved = state
+    def _save_open_run(self) -> None:
+        """Keep what a restart would lose."""
+        if self._run_id is None:
+            return
+
+        state, last_seen = self._detector.state, self._detector.last_seen
+        if state == self._saved and last_seen - self._saved_at < SAVE_EVERY_MS:
+            return
+
+        # The run may end while Ikvot is down, and no map comes before that is noticed.
+        if self._map and state["ending"]["waiting_in"]:
+            self._store.set_map(self._run_id, self._map)
+
+        self._store.save_open_run(self._run_id, state, last_seen, self._area)
+        self._saved, self._saved_at = state, last_seen
 
     def _on_status(self, payload: bytes, now: int) -> None:
         text = _text(payload)
@@ -83,8 +95,7 @@ class Recorder:
 
         self._apply(self._detector.status(Status(text), now))
         if self._early_map:
-            early_map, self._early_map = self._early_map, None
-            self._on_map(early_map, now)
+            self._use_map(*self._early_map, now)
 
     def _on_flag(self, payload: bytes, now: int) -> None:
         self._detector.flag(_text(payload))
@@ -119,16 +130,21 @@ class Recorder:
         self._detector.clean_asked(new_task=True)
 
     def _on_map(self, payload: bytes, now: int) -> None:
-        # The broker and Valetudo may send the map before the status. Without the status it is not known yet whether
-        # this map belongs to the run that is open in the store.
-        if not self._detector.knows_status(now):
-            self._early_map = payload
-
-            return
-
-        self._early_map = None
         raw = inflate(payload)
         valetudo_map = parse(raw)
+        # Valetudo draws the placeholder itself, before it has heard from the robot.
+        if valetudo_map.placeholder:
+            return
+
+        # The broker and Valetudo may send the map before the status. Without the status it is not known yet whether
+        # this map belongs to the run that is open in the store.
+        if self._detector.knows_status(now):
+            self._use_map(raw, valetudo_map, now)
+        else:
+            self._early_map = raw, valetudo_map
+
+    def _use_map(self, raw: dict, valetudo_map: ValetudoMap, now: int) -> None:
+        self._early_map = None
         self._detector.seen(now)
         kind = self._classifier.classify(valetudo_map, now=now, cleaning=self._detector.cleaning)
         if kind is Kind.LOST:
