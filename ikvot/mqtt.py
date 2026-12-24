@@ -70,6 +70,11 @@ def _client(config: MqttConfig, topics: list[str], connected: Callable[[], None]
         client.subscribe([(topic, 0) for topic in topics])
         connected()
 
+    def on_subscribe(client: Client, userdata, message_id, reason_codes, properties) -> None:
+        refused = [topic for topic, code in zip(topics, reason_codes, strict=False) if code.is_failure]
+        if refused:
+            log.error("%s: may not read %s", broker, ", ".join(refused))
+
     def on_disconnect(client: Client, userdata, flags, reason_code, properties) -> None:
         if reason_code.is_failure:
             log.warning("%s: disconnected, %s", broker, reason_code)
@@ -77,6 +82,7 @@ def _client(config: MqttConfig, topics: list[str], connected: Callable[[], None]
     client = Client(CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect
     client.on_connect_fail = lambda client, userdata: log.warning("%s: can't connect, trying again", broker)
+    client.on_subscribe = on_subscribe
     client.on_disconnect = on_disconnect
     if config.username:
         client.username_pw_set(config.username, config.password or None)
