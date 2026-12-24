@@ -1,6 +1,7 @@
 """One map push from Valetudo: inflate it, read what Ikvot needs, and tell a usable map from a lost one."""
 
 import json
+import re
 import zlib
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -31,6 +32,10 @@ class ValetudoMap:
     robot: Point | None = field(repr=False)
     # Flat [x0, y0, x1, y1, ...] in cm. Some firmwares send several separate lines; a docked map has none.
     paths: tuple[tuple[int, ...], ...] = field(repr=False)
+
+
+# Robots number their rooms. The id also becomes part of Home Assistant's ids and templates.
+_SEGMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class Kind(StrEnum):
@@ -79,7 +84,7 @@ def _parse(raw: dict) -> ValetudoMap:
 
     robots = _entities(raw, "robot_position")
     segments = tuple(
-        Segment(id=str(layer["metaData"]["segmentId"]), name=layer["metaData"].get("name"), active=_active(layer))
+        Segment(id=segment_id(layer), name=segment_name(layer), active=_active(layer))
         for layer in raw["layers"]
         if layer["type"] == "segment"
     )
@@ -93,6 +98,21 @@ def _parse(raw: dict) -> ValetudoMap:
         robot=(robots[0][0], robots[0][1]) if robots else None,
         paths=_entities(raw, "path"),
     )
+
+
+def segment_id(layer: dict) -> str:
+    text = str(layer["metaData"]["segmentId"])
+    if not _SEGMENT_ID.fullmatch(text):
+        raise ValueError("a segmentId with other characters than letters, digits, _ and -")
+
+    return text
+
+
+def segment_name(layer: dict) -> str | None:
+    name = layer["metaData"].get("name")
+
+    # A name cut in the middle of an emoji can't be stored.
+    return str(name).encode(errors="replace").decode() if name else None
 
 
 def _active(layer: dict) -> bool:

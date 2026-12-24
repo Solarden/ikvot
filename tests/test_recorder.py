@@ -530,3 +530,43 @@ def test_a_map_whose_rooms_cannot_be_read_costs_the_coverage_and_not_the_run(hom
     assert home.runs() == [(10, 30, "finished", None)]
     assert home.store.room_runs(since=0) == {}
     assert [record.getMessage() for record in caplog.records] == ["run 1: no coverage, its map can't be read"]
+
+
+@pytest.mark.parametrize(("battery", "back"), [(b"80", 200), (b"25", 5 * 3_600)])
+def test_a_run_that_ends_while_ikvot_is_down_keeps_its_map_and_area(home, battery, back):
+    home.play(*whole_clean()[:-1], (99, BATTERY, battery), (99.5, AREA, b"250000"), until=110)
+    home.crash()
+    home.now = back
+    home.start()
+    home.play(*docked(back), until=back + 70)
+
+    ((map_id, area),) = home.rows("SELECT map_id, area_cm2 FROM runs WHERE ended_at IS NOT NULL")
+    assert map_id is not None
+    assert area == 250_000
+
+
+def test_a_long_pause_with_an_ikvot_restart_in_it_is_one_run(home):
+    waiting = [push(at, upto=100) for at in range(60, 16_200, 60)]
+    home.play(*status(10, "cleaning"), *pushes(12, 40, 1, 100), *status(40, "paused"), *waiting, until=16_200)
+    home.crash()
+    home.start()
+    home.play(*status(16_202, "paused"), *status(16_210, "cleaning"), *docked(16_300), until=16_370)
+
+    assert home.runs() == [(10, 16_300, "finished", None)]
+
+
+def test_a_short_ikvot_restart_during_a_recharge_does_not_hide_the_end(home):
+    home.play(*status(10, "cleaning"), (41, BATTERY, b"20"), *docked(60), until=61)
+    home.play(*[push(at, "docked") for at in range(120, 3_600, 60)], until=3_600)
+    home.crash()
+    home.start()
+    home.play(*docked(3_602), *[push(at, "docked") for at in range(3_660, 14_600, 60)], until=14_600)
+
+    assert home.runs() == [(10, 60, "finished", None)]
+
+
+def test_placeholders_do_not_count_as_hearing_from_the_robot(home):
+    placeholders = [push(3_600 + at, "placeholder") for at in range(0, 60, 2)]
+    home.play(*status(10, "cleaning"), *pushes(12, 40, 1, 100), *placeholders, *docked(3_662), until=3_730)
+
+    assert home.runs() == [(10, 38, "error", "Ikvot did not see the run end")]
