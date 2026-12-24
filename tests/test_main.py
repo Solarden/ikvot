@@ -1,0 +1,56 @@
+import signal
+import sys
+
+import pytest
+
+from ikvot import __main__ as main_module
+from ikvot.store import Store
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path):
+    path = tmp_path / "ikvot.toml"
+
+    def run(text: str) -> int:
+        path.write_text(text)
+        monkeypatch.setattr(sys, "argv", ["ikvot", "record", "--config", str(path)])
+        # The real handlers would stay in place for the rest of the test run.
+        monkeypatch.setattr(signal, "signal", lambda *_: None)
+
+        return main_module.main()
+
+    return run
+
+
+GOOD = '[mqtt]\nhost = "h"\nidentifier = "robot"\n[store]\npath = "ikvot.sqlite"\n[recorder]\nresume_window = 60\n'
+
+
+def test_a_recorder_is_started_from_the_config_and_the_store_closed_after_it(run, monkeypatch):
+    seen = []
+
+    def record(config, recorder, stopped):
+        seen.append((config.host, recorder.topics[0], recorder._detector._resume_window, stopped()))
+
+    closed = []
+    monkeypatch.setattr(main_module, "record", record)
+    monkeypatch.setattr(Store, "close", lambda store: closed.append(True))
+
+    assert run(GOOD) == 0
+    assert seen == [("h", "valetudo/robot/MapData/map-data", 60_000, False)]
+    assert closed == [True]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "ikvot: mqtt.host: required"),
+        (GOOD.replace("ikvot.sqlite", "missing/ikvot.sqlite"), "No such file or directory"),
+        (GOOD.replace("ikvot.sqlite", "ikvot.toml"), "file is not a database"),
+    ],
+)
+def test_a_start_that_cannot_work_ends_with_one_line(run, capsys, text, message):
+    assert run(text) == 2
+
+    error = capsys.readouterr().err
+    assert message in error
+    assert error.count("\n") == 1

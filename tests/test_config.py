@@ -26,7 +26,7 @@ def test_a_minimal_config_gets_the_defaults(tmp_path):
     assert (mqtt.host, mqtt.port, mqtt.tls, mqtt.ca_file) == ("broker.test", 1883, False, None)
     assert (mqtt.username, mqtt.password) == ("", "")
     assert (mqtt.topic_prefix, mqtt.identifier) == ("valetudo", "robot")
-    assert config.store_path == tmp_path / "ikvot.sqlite"
+    assert (config.store_path, config.resume_window) == (tmp_path / "ikvot.sqlite", 14_400)
 
 
 def test_tls_moves_the_default_port(tmp_path):
@@ -136,6 +136,7 @@ def test_a_bad_mqtt_value_is_refused_by_its_key(tmp_path, mqtt, message):
         ('[mqtt]\nhost = "h"\nidentifier = "r"', "store.path: required"),
         ("mqtt = 1", "mqtt: must be a section"),
         ("[mqqt]", "mqqt: unknown section"),
+        (MINIMAL.format(mqtt="") + "[recorder]\nresume_window = -1", "recorder.resume_window: must not be negative"),
     ],
 )
 def test_a_missing_or_unknown_part_is_named(tmp_path, text, message):
@@ -169,3 +170,10 @@ def test_the_example_needs_only_the_identifier_filled_in(tmp_path):
     path.write_text(EXAMPLE.read_text().replace('identifier = ""', 'identifier = "robot"'))
 
     assert load_config(path, {}).mqtt.host == "localhost"
+
+
+def test_the_resume_window_can_be_set(tmp_path):
+    path = write(tmp_path)
+    path.write_text(path.read_text() + "[recorder]\nresume_window = 0")
+
+    assert load_config(path, {}).resume_window == 0

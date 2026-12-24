@@ -20,3 +20,8 @@ identifier = ""
 [store]
 # The database holds your floor plan. Keep it somewhere private.
 path = "ikvot.sqlite"
+
+# [recorder]
+# How long, in seconds, a robot may recharge in the middle of a run before the run counts as over. 4 hours when left out.
+# It matters only when the robot docks with a low battery or an unfinished task. Otherwise a run is over in a minute.
+# resume_window = 14400

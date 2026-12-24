@@ -11,7 +11,7 @@ ORIGIN_HOLD_MS = 15_000  # A robot on a good run can pass the origin, so one pus
 type Point = tuple[int, int]
 
 
-class MapError(Exception):
+class MapError(ValueError):
     """A payload that is not a readable map. The message never quotes the payload, which is a floor plan."""
 
 
@@ -107,8 +107,8 @@ def _entities(raw: dict, entity_type: str) -> tuple[tuple[int, ...], ...]:
 class Classifier:
     """Judges each map against the ones before it, since a lost map can look like a good one on its own."""
 
-    def __init__(self) -> None:
-        self._segmented: ValetudoMap | None = None
+    def __init__(self, last_known: ValetudoMap | None = None) -> None:
+        self._segmented = last_known if last_known and last_known.segments else None
         self._at_origin_since: int | None = None
 
     def classify(self, valetudo_map: ValetudoMap, *, now: int, cleaning: bool) -> Kind:

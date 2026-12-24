@@ -20,6 +20,7 @@ _KEYS = {
         "identifier": str,
     },
     "store": {"path": str},
+    "recorder": {"resume_window": int},
 }
 _TYPE_NAMES = {str: "a string", int: "a whole number", bool: "true or false"}
 
@@ -44,6 +45,7 @@ class MqttConfig:
 class Config:
     mqtt: MqttConfig
     store_path: Path
+    resume_window: int  # seconds
 
 
 def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
@@ -73,6 +75,7 @@ def load_config(path: Path, environ: Mapping[str, str] = os.environ) -> Config:
             identifier=_topic(_required(mqtt, "mqtt", "identifier"), "mqtt.identifier"),
         ),
         store_path=_resolve(path.parent, _required(store, "store", "path")),
+        resume_window=_resume_window(raw.get("recorder", {}).get("resume_window", 4 * 60 * 60)),
     )
 
 
@@ -146,6 +149,13 @@ def _port(port: int) -> int:
         raise ConfigError("mqtt.port: must be between 1 and 65535")
 
     return port
+
+
+def _resume_window(seconds: int) -> int:
+    if seconds < 0:
+        raise ConfigError("recorder.resume_window: must not be negative")
+
+    return seconds
 
 
 def _topic(value: str, name: str) -> str:

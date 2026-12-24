@@ -4,10 +4,12 @@ import hashlib
 import json
 import sqlite3
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ikvot.path import Piece
+from ikvot.runs import Ended, Started
 
 # Script n brings a file from schema n to n + 1. A released script never changes; a new schema is a new script.
 MIGRATIONS = [
@@ -54,7 +56,8 @@ class StoreError(Exception):
 @dataclass(frozen=True, slots=True)
 class OpenRun:
     id: int
-    started_at: int
+    # When its last piece arrived, or its start when none did.
+    last_seen: int
     # The last strand stored so far, to go on from after a restart.
     strand: int
     points: tuple[int, ...] = field(repr=False)
@@ -87,7 +90,12 @@ class Store:
         self._db.close()
 
     def open_run(self) -> OpenRun | None:
-        run = self._db.execute("SELECT id, started_at FROM runs WHERE ended_at IS NULL").fetchone()
+        run = self._db.execute(
+            """
+            SELECT id, coalesce((SELECT max(arrived_at) FROM path_pieces WHERE run_id = runs.id), started_at)
+            FROM runs WHERE ended_at IS NULL
+            """
+        ).fetchone()
         if run is None:
             return None
 
@@ -103,17 +111,29 @@ class Store:
 
         return OpenRun(*run, strand=pieces[0][0] if pieces else 0, points=points)
 
-    def start_run(self, started_at: int) -> int:
+    def start_run(self, started: Started) -> int:
         with self._db:
-            return self._db.execute("INSERT INTO runs (started_at) VALUES (?)", (started_at,)).lastrowid
+            return self._db.execute(
+                "INSERT INTO runs (started_at, battery_start) VALUES (?, ?)", (started.at, started.battery)
+            ).lastrowid
 
-    def end_run(self, run_id: int, ended_at: int, result: str, message: str | None = None) -> None:
+    def set_rooms(self, run_id: int, segment_ids: Sequence[str], source: str) -> None:
         with self._db:
-            ended = self._db.execute(
-                "UPDATE runs SET ended_at = ?, result = ?, message = ? WHERE id = ? AND ended_at IS NULL",
-                (ended_at, result, message, run_id),
+            self._db.execute(
+                "UPDATE runs SET rooms_requested = ?, rooms_source = ? WHERE id = ?",
+                (json.dumps(segment_ids), source, run_id),
             )
-            if not ended.rowcount:
+
+    def end_run(self, run_id: int, ended: Ended, area_cm2: int | None = None) -> None:
+        with self._db:
+            updated = self._db.execute(
+                """
+                UPDATE runs SET ended_at = ?, result = ?, message = ?, battery_end = ?, area_cm2 = ?
+                WHERE id = ? AND ended_at IS NULL
+                """,
+                (ended.at, ended.result, ended.message, ended.battery, area_cm2, run_id),
+            )
+            if not updated.rowcount:
                 raise StoreError(f"run {run_id} is not open")
 
     def add_piece(self, run_id: int, piece: Piece, arrived_at: int) -> None:
@@ -126,6 +146,12 @@ class Store:
                 """,
                 {"run": run_id, "strand": piece.strand, "arrived_at": arrived_at, "points": json.dumps(piece.points)},
             )
+
+    def last_map(self) -> dict | None:
+        """The map of the newest run that has one, as stored: without its nonce and path."""
+        row = self._db.execute("SELECT data FROM runs JOIN maps ON maps.id = map_id ORDER BY runs.id DESC").fetchone()
+
+        return json.loads(zlib.decompress(row[0])) if row else None
 
     def set_map(self, run_id: int, raw: dict) -> None:
         """Store `raw`, the map JSON as Valetudo sent it, as the run's map. The same map is stored once."""
