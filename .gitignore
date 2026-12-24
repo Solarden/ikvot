@@ -230,7 +230,9 @@ AGENTS.md
 CLAUDE.md
 # A real config holds the robot's address and password; a real database or recording holds a floor plan.
 ikvot.toml
+mqtt-password
 *.sqlite
+*.sqlite-*
 *.sqlite3
 *.db
 recordings/
